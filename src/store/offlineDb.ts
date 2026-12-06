@@ -47,11 +47,12 @@ export async function getAssetBlob(key: string): Promise<Blob | null> {
 }
 
 export async function verifyProjectOfflineReadiness(project: AnimationProject): Promise<boolean> {
+  if (!project || !Array.isArray(project.scenes) || project.scenes.length === 0) return false;
   for (const scene of project.scenes) {
-    if (scene.audioAssetKey) {
-      const asset = await db.assets.get(scene.audioAssetKey);
-      if (!asset) return false;
-    }
+    if (!Number.isFinite(scene.duration) || scene.duration <= 0) return false;
+    if (!scene.audioAssetKey) return false;
+    const asset = await db.assets.get(scene.audioAssetKey);
+    if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
   }
   return true;
 }
