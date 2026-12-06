@@ -199,7 +199,6 @@ export default function App() {
   const handleRender = async () => {
     if (!project) return;
     setErrorMsg(null); setIsPlaying(false);
-    if (isOnline) { setErrorMsg('Untuk menjaga proses render lokal, matikan internet terlebih dahulu. Setelah aplikasi tersimpan dan proyek siap, render berjalan di perangkat.'); return; }
     if (!audioTracks.some(t => t.kind === 'voiceover')) { setErrorMsg('Belum ada voice-over. Unggah file VO Anda terlebih dahulu agar hasil video memiliki narasi suara.'); return; }
     try {
       setIsRenderingOffline(true); setRenderProgress(0);
@@ -274,9 +273,9 @@ export default function App() {
 
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">5. Export MP4</h2><span className="text-[10px] text-slate-400">H.264 + AAC</span></div>
-          {isOnline ? <p className="text-xs text-amber-200 bg-amber-950/50 border border-amber-900 rounded-lg p-3">Matikan internet untuk menjalankan render lokal/offline. Pastikan proyek dan file audio sudah tersimpan.</p> : <p className="text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-900 rounded-lg p-3">Perangkat offline. Audio akan di-mix menjadi satu trek AAC bersama video.</p>}
+          <p className="text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-900 rounded-lg p-3">Render dilakukan langsung di perangkat. Koneksi internet boleh tetap aktif; pastikan tab aplikasi tetap terbuka sampai proses selesai. Audio VO, musik, dan SFX akan di-mix ke MP4.</p>
           <p className="text-[10px] text-slate-500">Status penyimpanan lokal: {offlineVerified ? 'READY' : 'Periksa ulang file audio tersimpan'}</p>
-          <button disabled={isOnline || isRenderingOffline || !audioTracks.some(t=>t.kind==='voiceover')} onClick={handleRender} className="w-full bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold rounded-xl py-3 text-sm"><Film className="w-4 h-4 inline mr-2"/>{isRenderingOffline ? `Merender ${renderProgress}%...` : 'Render Video MP4 dengan Audio'}</button>
+          <button disabled={isRenderingOffline || !audioTracks.some(t=>t.kind==='voiceover')} onClick={handleRender} className="w-full bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold rounded-xl py-3 text-sm"><Film className="w-4 h-4 inline mr-2"/>{isRenderingOffline ? `Merender ${renderProgress}%...` : 'Render Video MP4 dengan Audio'}</button>
           {isRenderingOffline && <div><p className="text-xs text-amber-300 mb-1">{renderStatus}</p><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-amber-400" style={{width:`${renderProgress}%`}}/></div></div>}
           {outputVideoUrl && <div className="space-y-2 border-t border-slate-800 pt-3"><video src={outputVideoUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={outputVideoUrl} download="autoanim-2d-studio.mp4" className="block text-center bg-emerald-600 rounded-xl p-3 text-xs font-semibold"><Download className="w-4 h-4 inline mr-2"/>Download MP4</a></div>}
         </section>
