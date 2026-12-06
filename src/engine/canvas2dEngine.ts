@@ -214,22 +214,38 @@ export function renderFrameAtTime(
 
   ctx.restore();
 
-  // 4. Subtitle Otomatis di bagian bawah layar
+  // 4. Subtitle multi-line agar kalimat panjang tidak terpotong di layar.
   if (activeScene.narration) {
     ctx.save();
-    ctx.font = '600 32px system-ui, -apple-system, sans-serif';
-    const maxW = width * 0.84;
-    const subY = height - 110;
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    const maxW = width * 0.86;
+    const textW = maxW - 48;
+    let fontSize = 32;
+    let lines: string[] = [];
+    const wrap = (size: number) => {
+      ctx.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
+      const output: string[] = [];
+      let line = '';
+      for (const word of activeScene.narration.split(/\s+/)) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(candidate).width > textW) { output.push(line); line = word; }
+        else line = candidate;
+      }
+      if (line) output.push(line);
+      return output;
+    };
+    lines = wrap(fontSize);
+    while (lines.length > 5 && fontSize > 18) { fontSize -= 2; lines = wrap(fontSize); }
+    const lineHeight = fontSize * 1.28;
+    const boxH = lines.length * lineHeight + 28;
+    const boxY = height - 72 - boxH;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
-    ctx.roundRect((width - maxW) / 2, subY - 36, maxW, 72, 18);
+    ctx.roundRect((width - maxW) / 2, boxY, maxW, boxH, 18);
     ctx.fill();
-
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(activeScene.narration, width / 2, subY, maxW - 40);
+    lines.forEach((line, index) => ctx.fillText(line, width / 2, boxY + 14 + lineHeight * (index + 0.5), textW));
     ctx.restore();
   }
 }
