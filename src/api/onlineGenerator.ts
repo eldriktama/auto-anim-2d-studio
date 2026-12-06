@@ -1,301 +1,219 @@
-import { AnimationProject, AnimationScene } from '../types/animation';
+import { AnimationProject, AnimationScene, SceneActor, AudioTrack } from '../types/animation';
 import { CachedAsset } from '../store/offlineDb';
 
-/**
- * GENERATOR AUDIO SINTETIS (WAV)
- * Membuat buffer suara narasi/efek prosodi secara online/lokal dan menyimpannya ke Blob WAV
- * agar bisa digabungkan secara offline ke dalam trek audio MP4 nantinya.
- */
-function generateProsodyWavBlob(text: string, durationSec: number, baseFreq = 190): Blob {
-  const sampleRate = 44100;
-  const numSamples = Math.floor(sampleRate * durationSec);
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+
+
+function createSfxWav(cue: string, durationSec = 0.42): Blob {
+  const sampleRate = 22050;
+  const count = Math.floor(sampleRate * durationSec);
+  const buffer = new ArrayBuffer(44 + count * 2);
   const view = new DataView(buffer);
-
-  const writeString = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
-  };
-
-  writeString(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeString(8, 'WAVE');
-  writeString(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeString(36, 'data');
-  view.setUint32(40, numSamples * 2, true);
-
-  // Simulasi ritme suku kata dari panjang teks
-  const syllableRate = Math.max(3, Math.min(7, text.split(' ').length / durationSec * 2.2));
-  for (let i = 0; i < numSamples; i++) {
+  const write = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+  write(0, 'RIFF'); view.setUint32(4, 36 + count * 2, true); write(8, 'WAVE'); write(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, count * 2, true);
+  const type = cue.toLowerCase();
+  let seed = 9371;
+  for (let i = 0; i < count; i++) {
     const t = i / sampleRate;
-    const envelope = Math.max(0, Math.sin(Math.PI * syllableRate * t)) * Math.exp(-0.15 * t);
-    const pitchMod = baseFreq + 35 * Math.sin(2 * Math.PI * 1.8 * t);
-    const wave =
-      0.5 * Math.sin(2 * Math.PI * pitchMod * t) +
-      0.25 * Math.sin(2 * Math.PI * pitchMod * 2 * t);
-    const sample = Math.max(-1, Math.min(1, wave * envelope * 0.35));
-    view.setInt16(44 + i * 2, sample * 0x7fff, true);
+    seed = (seed * 16807) % 2147483647;
+    const noise = (seed / 1073741823.5) - 1;
+    let sample = 0;
+    if (type.includes('whoosh') || type.includes('riser')) {
+      const env = Math.sin(Math.PI * t / durationSec) ** 1.5;
+      sample = (noise * 0.55 + Math.sin(2 * Math.PI * (180 + 700 * t) * t) * 0.25) * env;
+    } else if (type.includes('impact') || type.includes('hit')) {
+      sample = (Math.sin(2 * Math.PI * (95 - 55 * t) * t) * 0.8 + noise * 0.18) * Math.exp(-11 * t);
+    } else if (type.includes('click')) {
+      sample = Math.sin(2 * Math.PI * 1250 * t) * Math.exp(-35 * t) * 0.6;
+    } else {
+      sample = (Math.sin(2 * Math.PI * (780 - 420 * t) * t) * 0.65 + noise * 0.12) * Math.exp(-9 * t);
+    }
+    const fade = Math.min(1, t * 45, (durationSec - t) * 30);
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample * fade * 0.75)) * 32767, true);
   }
-
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-/**
- * GENERATOR STORYBOARD & ASET ONLINE
- * Mendukung mode LLM API (OpenAI-compatible endpoint) atau Smart Procedural Director
- * jika pengguna belum memasukkan API Key.
- */
+function safeJson(text: string): any {
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Gemini tidak mengembalikan objek JSON. Coba ulangi dengan prompt yang lebih spesifik.');
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+function extractOutputText(data: any): string {
+  const steps = Array.isArray(data?.steps) ? data.steps : [];
+  return steps.filter((s: any) => s?.type === 'model_output')
+    .flatMap((s: any) => Array.isArray(s.content) ? s.content : [])
+    .filter((c: any) => c?.type === 'text' && typeof c.text === 'string')
+    .map((c: any) => c.text).join('\n').trim();
+}
+
+function normalizeScenes(rawScenes: any[], duration: number, width: number, height: number): AnimationScene[] {
+  if (!Array.isArray(rawScenes) || rawScenes.length < 2) throw new Error('Storyboard minimal harus memiliki 2 adegan.');
+  const source = rawScenes.slice(0, Math.max(4, Math.min(40, Math.ceil(duration / 3))));
+  const rawDurations = source.map((s) => Math.max(1, Number(s.duration) || duration / source.length));
+  const total = rawDurations.reduce((a, b) => a + b, 0);
+  let elapsed = 0;
+  return source.map((s, i) => {
+    const sceneDuration = i === source.length - 1 ? duration - elapsed : duration * rawDurations[i] / total;
+    elapsed += sceneDuration;
+    const bg = Array.isArray(s.bgGradient) && s.bgGradient.length >= 2 ? s.bgGradient : ['#101827', '#263653'];
+    const zoom = Array.isArray(s.cameraZoom) && s.cameraZoom.length >= 2 ? s.cameraZoom : [1, 1.08];
+    const actors: SceneActor[] = Array.isArray(s.actors) ? s.actors.map((a: any, ai: number) => {
+      const frames = Array.isArray(a.keyframes) && a.keyframes.length ? a.keyframes : [
+        { time: 0, x: width * (0.35 + (ai % 3) * 0.15), y: height * 0.55, scale: 1, rotation: 0, opacity: 1 },
+        { time: sceneDuration, x: width * (0.45 + (ai % 2) * 0.1), y: height * 0.52, scale: 1.08, rotation: 0, opacity: 1 }
+      ];
+      return {
+        id: String(a.id || `scene_${i + 1}_actor_${ai + 1}`), name: String(a.name || `Elemen ${ai + 1}`),
+        role: ['character', 'prop', 'text'].includes(a.role) ? a.role : 'character',
+        shapeType: ['robot', 'hero', 'orb', 'badge', 'caption'].includes(a.shapeType) ? a.shapeType : 'hero',
+        primaryColor: /^#[0-9a-f]{6}$/i.test(a.primaryColor || '') ? a.primaryColor : '#38bdf8',
+        secondaryColor: /^#[0-9a-f]{6}$/i.test(a.secondaryColor || '') ? a.secondaryColor : '#f59e0b',
+        label: typeof a.label === 'string' ? a.label.slice(0, 90) : undefined,
+        talking: Boolean(a.talking),
+        keyframes: frames.map((f: any) => ({
+          time: Math.max(0, Math.min(sceneDuration, Number(f.time) || 0)),
+          x: Number.isFinite(Number(f.x)) ? Number(f.x) : width / 2,
+          y: Number.isFinite(Number(f.y)) ? Number(f.y) : height / 2,
+          scale: Math.max(0.05, Math.min(5, Number(f.scale) || 1)),
+          rotation: Number(f.rotation) || 0,
+          opacity: Math.max(0, Math.min(1, Number(f.opacity ?? 1)))
+        })).sort((x: any, y: any) => x.time - y.time)
+      };
+    }) : [];
+    if (!actors.length) throw new Error(`Adegan ${i + 1} tidak memiliki elemen visual.`);
+    return {
+      id: String(s.id || `scene_${i + 1}`), title: String(s.title || `Adegan ${i + 1}`),
+      duration: sceneDuration, bgGradient: [String(bg[0]), String(bg[1])],
+      cameraZoom: [Number(zoom[0]) || 1, Number(zoom[1]) || 1.08],
+      narration: String(s.narration || '').trim(),
+      visualDescription: String(s.visualDescription || s.visual || '').trim(),
+      soundCues: Array.isArray(s.soundCues) ? s.soundCues.map(String) : [], actors
+    };
+  });
+}
+
+function makeLocalFallback(prompt: string, duration: number, width: number, height: number): AnimationScene[] {
+  const count = Math.max(4, Math.min(16, Math.ceil(duration / 7)));
+  const titles = ['HOOK — Bikin penasaran', 'Konteks utama', 'Masalah mulai muncul', 'Fakta yang mengejutkan', 'Puncak cerita', 'Jawaban dan penutup'];
+  const lines = [
+    `Pernah kepikiran tentang ${prompt}? Ada satu hal yang sering luput dari perhatian.`,
+    `Kita mulai dari konteksnya. Ini bagian penting yang perlu dipahami sebelum semuanya masuk akal.`,
+    `Tapi ternyata ada masalah yang membuat situasinya jauh lebih menarik.`,
+    `Yang mengejutkan, detail kecil ini bisa mengubah cara kita melihat seluruh cerita.`,
+    `Di sinilah semuanya mencapai titik paling penting. Perhatikan hubungan antara setiap petunjuk.`,
+    `Sekarang kamu sudah tahu gambaran besarnya. Menurutmu, bagian mana yang paling menarik? Tulis di komentar dan ikuti akun ini untuk cerita berikutnya.`
+  ];
+  return Array.from({ length: count }, (_, i) => {
+    const d = duration / count;
+    const n = i % lines.length;
+    return {
+      id: `local_scene_${i + 1}`, title: titles[n] || `Adegan ${i + 1}`, duration: d,
+      bgGradient: [['#101827', '#263653'], ['#1d1740', '#39204d'], ['#102b35', '#164e63']][i % 3] as [string, string],
+      cameraZoom: [1, 1.1], narration: lines[n],
+      visualDescription: `Animasi 2D dinamis untuk topik ${prompt}; komposisi berubah dan fokus visual jelas.`,
+      soundCues: ['whoosh', 'pop'],
+      actors: [{
+        id: `hero_${i}`, name: 'Karakter utama', role: 'character', shapeType: i % 2 ? 'hero' : 'robot',
+        primaryColor: '#38bdf8', secondaryColor: '#f59e0b', talking: true,
+        keyframes: [
+          { time: 0, x: width * 0.22, y: height * 0.56, scale: 0.9, rotation: -5, opacity: 0 },
+          { time: d * 0.18, x: width * 0.5, y: height * 0.54, scale: 1.08, rotation: 0, opacity: 1 },
+          { time: d, x: width * 0.56, y: height * 0.52, scale: 1.12, rotation: 3, opacity: 1 }
+        ]
+      }, {
+        id: `caption_${i}`, name: 'Teks adegan', role: 'text', shapeType: 'caption',
+        primaryColor: '#ffffff', secondaryColor: '#4f46e5', label: titles[n] || `ADEGAN ${i + 1}`,
+        keyframes: [
+          { time: 0.2, x: width * 0.5, y: height * 0.18, scale: 0.8, rotation: 0, opacity: 0 },
+          { time: d * 0.25, x: width * 0.5, y: height * 0.18, scale: 1, rotation: 0, opacity: 1 },
+          { time: d, x: width * 0.5, y: height * 0.18, scale: 1, rotation: 0, opacity: 1 }
+        ]
+      }]
+    };
+  });
+}
+
 export async function generateOnlineAnimationPackage(params: {
   prompt: string;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;
-  apiEndpoint?: string;
+  model?: string;
+  duration: number;
+  sourceScript?: string;
   onProgress: (step: string, pct: number) => void;
 }): Promise<{ project: AnimationProject; assets: CachedAsset[] }> {
-  const { prompt, aspectRatio, apiKey, apiEndpoint, onProgress } = params;
-
-  if (!navigator.onLine) {
-    throw new Error('Koneksi internet diperlukan untuk tahap AI Storyboard & Unduh Aset.');
-  }
-
-  onProgress(apiKey?.trim() ? 'Menghubungi layanan LLM untuk menyusun storyboard...' : 'Menyusun storyboard dengan generator prosedural lokal...', 20);
-
-  const isPortrait = aspectRatio === '9:16';
-  const width = isPortrait ? 1080 : 1920;
-  const height = isPortrait ? 1920 : 1080;
+  const { prompt, aspectRatio, apiKey, model = DEFAULT_MODEL, duration, sourceScript, onProgress } = params;
+  if (!navigator.onLine) throw new Error('Internet diperlukan untuk menghubungi Gemini dan menyusun storyboard.');
+  if (!prompt.trim()) throw new Error('Masukkan ide cerita terlebih dahulu.');
+  if (!Number.isFinite(duration) || duration < 5 || duration > 300) throw new Error('Durasi harus antara 5 sampai 300 detik.');
+  const portrait = aspectRatio === '9:16';
+  const width = portrait ? 1080 : 1920;
+  const height = portrait ? 1920 : 1080;
   const projectId = `proj_${Date.now()}`;
+  let scenes: AnimationScene[];
+  let title = prompt.trim();
 
-  let scenes: AnimationScene[] | null = null;
-
-  // Jika pengguna mengisi API Key OpenAI / OpenRouter / Groq, panggil LLM secara langsung
-  if (apiKey && apiKey.trim().length > 10) {
-    try {
-      const endpoint = apiEndpoint?.trim() || 'https://api.openai.com/v1/chat/completions';
-      const systemPrompt = `Anda adalah Sutradara Animasi 2D profesional. Kembalikan HANYA JSON valid dengan array "scenes" (3 adegan).
-Setiap scene memiliki: id, title, duration (3 sampai 5 detik), bgGradient ([hex1, hex2]), cameraZoom ([1.0, 1.12]), narration (bahasa Indonesia singkat), dan actors (array berisi objek dengan id, name, role: "character"|"prop"|"text", shapeType: "robot"|"hero"|"orb"|"badge"|"caption", primaryColor, secondaryColor, label, talking: boolean, keyframes: [{time, x, y, scale, rotation, opacity}]). Ukuran kanvas: ${width}x${height}.`;
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey.trim()}`
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: `Buat storyboard animasi 2D tentang: ${prompt}` }
-          ],
-          temperature: 0.7
-        })
-      });
-
-      if (!res.ok) {
-        const detail = await res.text().catch(() => '');
-        throw new Error(`LLM API ${res.status}: ${detail.slice(0, 500) || res.statusText}`);
-      }
-      const data = await res.json();
-      const raw = data.choices?.[0]?.message?.content || '';
-      if (!raw) throw new Error('Respons API kosong. Pastikan model dan format endpoint kompatibel dengan OpenAI Chat Completions.');
-      const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-      const parsed = JSON.parse(cleaned);
-      if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
-        throw new Error('Respons AI tidak berisi array scenes yang valid.');
-      }
-      const parsedScenes = parsed.scenes as AnimationScene[];
-      scenes = parsedScenes;
-      for (const [index, scene] of parsedScenes.entries()) {
-        if (!scene || !Number.isFinite(scene.duration) || scene.duration <= 0 ||
-            !Array.isArray(scene.bgGradient) || scene.bgGradient.length !== 2 ||
-            !Array.isArray(scene.cameraZoom) || scene.cameraZoom.length !== 2 ||
-            !Array.isArray(scene.actors) || typeof scene.narration !== 'string') {
-          throw new Error(`Struktur adegan ke-${index + 1} tidak valid.`);
-        }
-        for (const actor of scene.actors) {
-          if (!Array.isArray(actor.keyframes) || actor.keyframes.length === 0) {
-            throw new Error(`Keyframe aktor pada adegan ke-${index + 1} kosong atau tidak valid.`);
-          }
-          actor.keyframes.sort((a, b) => a.time - b.time);
-        }
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      throw new Error(`AI Director gagal: ${message}. Periksa API key, endpoint, model, kuota, dan format respons. Generator lokal hanya digunakan jika API key dikosongkan.`);
-    }
-  }
-
-  // Mode generator prosedural lokal (bukan panggilan AI/cloud).
-  if (!apiKey || apiKey.trim().length <= 10) await new Promise((r) => setTimeout(r, 150));
-
-  if (!scenes) {
-    const cleanTopic = prompt.trim() || 'Petualangan Masa Depan';
-    const shortTitle = cleanTopic.slice(0, 34);
-
-    scenes = [
-      {
-        id: 'scene_1',
-        title: 'Pembuka & Pengenalan',
-        duration: 3.5,
-        bgGradient: ['#0f172a', '#1e1b4b'],
-        cameraZoom: [1.0, 1.08],
-        narration: `Selamat datang di kisah ${shortTitle}.`,
-        actors: [
-          {
-            id: 'orb_bg',
-            name: 'Energi Latar',
-            role: 'prop',
-            shapeType: 'orb',
-            primaryColor: '#6366f1',
-            secondaryColor: '#38bdf8',
-            keyframes: [
-              { time: 0, x: width * 0.25, y: height * 0.3, scale: 0.8, rotation: 0, opacity: 0.4 },
-              { time: 3.5, x: width * 0.75, y: height * 0.28, scale: 1.3, rotation: 90, opacity: 0.75 }
-            ]
-          },
-          {
-            id: 'char_main',
-            name: 'Aktor Utama',
-            role: 'character',
-            shapeType: 'robot',
-            primaryColor: '#38bdf8',
-            secondaryColor: '#f43f5e',
-            talking: true,
-            keyframes: [
-              { time: 0, x: -180, y: height * 0.56, scale: 0.95, rotation: -8, opacity: 0 },
-              { time: 0.8, x: width * 0.5, y: height * 0.54, scale: 1.05, rotation: 0, opacity: 1 },
-              { time: 3.5, x: width * 0.5, y: height * 0.52, scale: 1.08, rotation: 2, opacity: 1 }
-            ]
-          },
-          {
-            id: 'title_card',
-            name: 'Judul Utama',
-            role: 'text',
-            shapeType: 'caption',
-            primaryColor: '#ffffff',
-            secondaryColor: '#4f46e5',
-            label: shortTitle.toUpperCase(),
-            keyframes: [
-              { time: 0.3, x: width * 0.5, y: height * 0.18, scale: 0.7, rotation: 0, opacity: 0 },
-              { time: 1.0, x: width * 0.5, y: height * 0.2, scale: 1.0, rotation: 0, opacity: 1 },
-              { time: 3.5, x: width * 0.5, y: height * 0.2, scale: 1.0, rotation: 0, opacity: 1 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'scene_2',
-        title: 'Aksi & Dinamika',
-        duration: 4.0,
-        bgGradient: ['#1e1b4b', '#311042'],
-        cameraZoom: [1.05, 1.15],
-        narration: 'Setiap gerakan dikalkulasi otomatis dengan keyframe presisi tinggi.',
-        actors: [
-          {
-            id: 'char_hero',
-            name: 'Karakter Aksi',
-            role: 'character',
-            shapeType: 'hero',
-            primaryColor: '#f59e0b',
-            secondaryColor: '#ec4899',
-            talking: true,
-            keyframes: [
-              { time: 0, x: width * 0.25, y: height * 0.58, scale: 1.0, rotation: -5, opacity: 1 },
-              { time: 2.0, x: width * 0.72, y: height * 0.48, scale: 1.18, rotation: 8, opacity: 1 },
-              { time: 4.0, x: width * 0.5, y: height * 0.54, scale: 1.05, rotation: 0, opacity: 1 }
-            ]
-          },
-          {
-            id: 'badge_info',
-            name: 'Lencana Studio',
-            role: 'prop',
-            shapeType: 'badge',
-            primaryColor: '#10b981',
-            secondaryColor: '#064e3b',
-            label: '60 FPS VECTOR ENGINE',
-            keyframes: [
-              { time: 0.4, x: width * 0.5, y: height * 0.82, scale: 0.6, rotation: -4, opacity: 0 },
-              { time: 1.2, x: width * 0.5, y: height * 0.8, scale: 1.0, rotation: 0, opacity: 1 },
-              { time: 4.0, x: width * 0.5, y: height * 0.8, scale: 1.0, rotation: 0, opacity: 1 }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'scene_3',
-        title: 'Penutup Sinematik',
-        duration: 3.0,
-        bgGradient: ['#090d16', '#0f172a'],
-        cameraZoom: [1.1, 1.0],
-        narration: 'Siap dirender 100% offline langsung di perangkat Android Anda.',
-        actors: [
-          {
-            id: 'char_outro',
-            name: 'Aktor Penutup',
-            role: 'character',
-            shapeType: 'robot',
-            primaryColor: '#a855f7',
-            secondaryColor: '#38bdf8',
-            talking: true,
-            keyframes: [
-              { time: 0, x: width * 0.5, y: height * 0.52, scale: 1.1, rotation: 0, opacity: 1 },
-              { time: 3.0, x: width * 0.5, y: height * 0.55, scale: 0.95, rotation: 0, opacity: 1 }
-            ]
-          },
-          {
-            id: 'outro_text',
-            name: 'Teks Akhir',
-            role: 'text',
-            shapeType: 'caption',
-            primaryColor: '#f8fafc',
-            secondaryColor: '#0ea5e9',
-            label: 'AUTOANIM 2D STUDIO',
-            keyframes: [
-              { time: 0.2, x: width * 0.5, y: height * 0.22, scale: 0.9, rotation: 0, opacity: 0 },
-              { time: 1.0, x: width * 0.5, y: height * 0.22, scale: 1.05, rotation: 0, opacity: 1 },
-              { time: 3.0, x: width * 0.5, y: height * 0.22, scale: 1.05, rotation: 0, opacity: 1 }
-            ]
-          }
-        ]
-      }
-    ];
-  }
-
-  onProgress('Membuat trek audio sintetis placeholder untuk pengujian dan menyimpannya secara lokal...', 65);
-
-  const assets: CachedAsset[] = [];
-  scenes.forEach((scene, idx) => {
-    const audioKey = `${projectId}_audio_${idx}`;
-    const wavBlob = generateProsodyWavBlob(scene.narration, scene.duration, 180 + idx * 25);
-    scene.audioAssetKey = audioKey;
-    assets.push({
-      key: audioKey,
-      projectId,
-      type: 'audio',
-      mimeType: 'audio/wav',
-      blob: wavBlob,
-      createdAt: Date.now()
+  if (apiKey?.trim()) {
+    onProgress('Mengirim brief ke Google Gemini Interactions API...', 18);
+    const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah profesional. Buat storyboard siap produksi untuk video berdurasi tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 7))} sampai ${Math.min(40, Math.ceil(duration / 3))} adegan sesuai ritme, bukan adegan kosong. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration harus berupa naskah VO bahasa Indonesia yang enak dibacakan, informatif, tidak bertele-tele, berkesinambungan dari awal sampai akhir. Adegan pertama wajib hook kuat dalam 0-3 detik, buka curiosity gap dan jangan membocorkan jawaban. Susun retensi: hook, konteks, pertanyaan/konflik, detail atau fakta mengejutkan, eskalasi, payoff, penutup. Adegan terakhir WAJIB mengajak follow dan komentar secara kreatif, alami, spesifik terhadap topik; jangan gunakan CTA generik yang sama untuk semua topik. Jangan mengarang fakta spesifik bila topiknya faktual; tandai ketidakpastian. visualDescription harus menjelaskan aksi karakter, ekspresi, komposisi, gerakan kamera, transisi, dan elemen visual 2D yang bervariasi. soundCues berisi cue SFX singkat seperti whoosh,pop,impact,click,footsteps,riser. actors minimal 2 elemen per scene, termasuk karakter dan teks/prop. Bentuk actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif terhadap awal scene dan berada dalam durasi scene; x/y dalam koordinat kanvas. Pastikan variasi gerak nyata, tidak hanya karakter diam. Gunakan warna valid #RRGGBB. Durasi semua scene harus berjumlah ${duration} detik.`;
+    const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${prompt.trim()}${sourceScript?.trim() ? `\n\nNASKAH SUMBER YANG WAJIB MENJADI DASAR VISUAL DAN NARASI (jaga isi dan urutan inti; boleh rapikan agar pas durasi, jangan menghilangkan CTA):\n${sourceScript.trim()}` : ''}`;
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
+      body: JSON.stringify({ model: model.trim() || DEFAULT_MODEL, input: userInput, store: false })
     });
+    if (!response.ok) {
+      const raw = await response.text().catch(() => '');
+      let detail = raw;
+      try { const j = JSON.parse(raw); detail = j.error?.message || raw; } catch { /* keep raw */ }
+      if (response.status === 400 && /model/i.test(detail)) throw new Error(`Model Gemini tidak dikenali atau tidak tersedia: ${model}. Pilih model yang tersedia di Google AI Studio. Detail: ${detail}`);
+      if (response.status === 401 || response.status === 403) throw new Error(`Gemini menolak API key atau akses proyek (HTTP ${response.status}). Periksa API key dan status akses Gemini API. ${detail}`);
+      if (response.status === 429) throw new Error(`Kuota atau batas permintaan Gemini habis (HTTP 429). Periksa Usage & Billing di Google AI Studio. ${detail}`);
+      throw new Error(`Gemini API gagal (HTTP ${response.status}): ${detail.slice(0, 700)}`);
+    }
+    onProgress('Memvalidasi storyboard, naskah, dan keyframe...', 65);
+    const data = await response.json();
+    const rawText = extractOutputText(data);
+    if (!rawText) throw new Error('Gemini mengirim respons kosong. Coba ulangi atau pilih model lain.');
+    const parsed = safeJson(rawText);
+    title = String(parsed.title || title);
+    scenes = normalizeScenes(parsed.scenes, duration, width, height);
+    const lastScene = scenes[scenes.length - 1];
+    const hasFollow = /follow|ikuti|ikuti akun|ikuti kanal/i.test(lastScene.narration);
+    const hasComment = /komentar|komen|tulis|ceritakan|pendapat/i.test(lastScene.narration);
+    if (!hasFollow || !hasComment) {
+      lastScene.narration = `${lastScene.narration.trim()}\n\nKalau kamu punya sudut pandang tentang ${prompt.trim()}, ceritakan di kolom komentar. Ikuti akun ini juga, karena pembahasan berikutnya akan membuka sisi lain dari topik ini.`.trim();
+    }
+  } else {
+    onProgress('Mode lokal aktif — ini bukan hasil generasi AI Gemini.', 30);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    scenes = makeLocalFallback(prompt.trim(), duration, width, height);
+  }
+
+  const fullScript = scenes.map((scene) => scene.narration).filter(Boolean).join('\n\n');
+  if (!fullScript.trim()) throw new Error('Storyboard tidak menghasilkan naskah narasi.');
+  onProgress('Menyimpan proyek dan naskah...', 95);
+  const assets: CachedAsset[] = [];
+  const audioTracks: AudioTrack[] = [];
+  let sceneStart = 0;
+  scenes.forEach((scene, index) => {
+    const cue = scene.soundCues?.[0] || 'pop';
+    const key = `${projectId}_sfx_${index}`;
+    const blob = createSfxWav(cue);
+    assets.push({ key, projectId, type: 'audio', mimeType: 'audio/wav', blob, createdAt: Date.now() });
+    audioTracks.push({ id: key, label: `${cue} — ${scene.title}`, kind: 'sfx', assetKey: key, startAt: sceneStart + Math.min(0.25, scene.duration * 0.1), volume: 0.38, duration: 0.42 });
+    sceneStart += scene.duration;
   });
-
-  onProgress('Mengunci paket aset offline...', 95);
-
   const project: AnimationProject = {
-    id: projectId,
-    title: prompt.trim() || 'Animasi 2D Otomatis',
-    aspectRatio,
-    fps: 30,
-    createdAt: Date.now(),
-    assetsReadyOffline: true,
-    scenes
+    id: projectId, title, aspectRatio, fps: 30, createdAt: Date.now(), assetsReadyOffline: true,
+    scenes, targetDuration: duration, script: fullScript, audioTracks
   };
-
   return { project, assets };
 }
