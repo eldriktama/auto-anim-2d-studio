@@ -1,476 +1,287 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Wifi,
-  WifiOff,
-  Sparkles,
-  Play,
-  Pause,
-  Download,
-  Film,
-  CheckCircle2,
-  Sliders,
-  HardDrive,
-  AlertTriangle
+  Wifi, WifiOff, Sparkles, Play, Pause, Download, Film, CheckCircle2,
+  Sliders, AlertTriangle, Copy, FileText, Music, Mic, Trash2, Volume2, Clock3
 } from 'lucide-react';
-import { AnimationProject } from './types/animation';
+import { AnimationProject, AudioTrack } from './types/animation';
 import { generateOnlineAnimationPackage } from './api/onlineGenerator';
-import {
-  db,
-  saveProjectWithAssets,
-  verifyProjectOfflineReadiness
-} from './store/offlineDb';
+import { db, saveProjectWithAssets, verifyProjectOfflineReadiness } from './store/offlineDb';
 import { getTotalDuration, renderFrameAtTime } from './engine/canvas2dEngine';
 import { renderProjectOfflineToMp4 } from './renderer/offlineVideoRenderer';
 
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DURATION_PRESETS = [15, 30, 60, 90, 120];
+
 export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
-  const [prompt, setPrompt] = useState<string>(
-    'Robot penjelajah masa depan membangun kota ramah lingkungan'
-  );
+  const [prompt, setPrompt] = useState('A short, engaging 2D animated explainer with a strong opening hook');
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
-  const [apiKey, setApiKey] = useState<string>('');
-  const [showApiConfig, setShowApiConfig] = useState<boolean>(false);
-
-  const [isGeneratingOnline, setIsGeneratingOnline] = useState<boolean>(false);
-  const [onlineStatus, setOnlineStatus] = useState<string>('');
-  const [onlineProgress, setOnlineProgress] = useState<number>(0);
-
+  const [durationPreset, setDurationPreset] = useState('60');
+  const [customDuration, setCustomDuration] = useState('45');
+  const duration = durationPreset === 'custom' ? Math.max(5, Math.min(300, Number(customDuration) || 45)) : Number(durationPreset);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('autoanim_gemini_api_key') || '');
+  const [model, setModel] = useState(() => localStorage.getItem('autoanim_gemini_model') || DEFAULT_MODEL);
+  const [showApiConfig, setShowApiConfig] = useState(false);
+  const [isGeneratingOnline, setIsGeneratingOnline] = useState(false);
+  const [onlineStatus, setOnlineStatus] = useState('');
+  const [onlineProgress, setOnlineProgress] = useState(0);
   const [project, setProject] = useState<AnimationProject | null>(null);
-  const [offlineVerified, setOfflineVerified] = useState<boolean>(false);
-
-  // Preview player state
+  const [offlineVerified, setOfflineVerified] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<number>(0);
-
-  // Offline Render state
-  const [isRenderingOffline, setIsRenderingOffline] = useState<boolean>(false);
-  const [renderProgress, setRenderProgress] = useState<number>(0);
-  const [renderStatus, setRenderStatus] = useState<string>('');
+  const [isRenderingOffline, setIsRenderingOffline] = useState(false);
+  const [renderProgress, setRenderProgress] = useState(0);
+  const [renderStatus, setRenderStatus] = useState('');
   const [outputVideoUrl, setOutputVideoUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [expandedScript, setExpandedScript] = useState(true);
 
   useEffect(() => {
-    return () => {
-      if (outputVideoUrl) URL.revokeObjectURL(outputVideoUrl);
-    };
-  }, [outputVideoUrl]);
-
-  // Pantau status koneksi internet secara real-time
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
+    const online = () => setIsOnline(true);
+    const offline = () => setIsOnline(false);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline); };
   }, []);
 
-  // Muat proyek terakhir dari IndexedDB saat aplikasi dibuka (bahkan saat offline)
   useEffect(() => {
-    db.projects
-      .orderBy('createdAt')
-      .reverse()
-      .first()
-      .then(async (saved) => {
-        if (saved) {
-          setProject(saved);
-          const ok = await verifyProjectOfflineReadiness(saved);
-          setOfflineVerified(ok);
-        }
-      });
+    db.projects.orderBy('createdAt').reverse().first().then(async saved => {
+      if (saved) { setProject(saved); setOfflineVerified(await verifyProjectOfflineReadiness(saved)); }
+    }).catch(() => setErrorMsg('Gagal membuka proyek tersimpan dari penyimpanan lokal.'));
   }, []);
 
-  // Render preview ke elemen <canvas>
   useEffect(() => {
     if (!project || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const isPortrait = project.aspectRatio === '9:16';
-    const designW = isPortrait ? 1080 : 1920;
-    const designH = isPortrait ? 1920 : 1080;
-
-    renderFrameAtTime(ctx, project, currentTime, designW, designH);
+    const ctx = canvasRef.current.getContext('2d');
+    if (ctx) {
+      const portrait = project.aspectRatio === '9:16';
+      renderFrameAtTime(ctx, project, currentTime, portrait ? 1080 : 1920, portrait ? 1920 : 1080);
+    }
   }, [project, currentTime]);
 
-  // Loop pemutaran preview
   useEffect(() => {
     if (!isPlaying || !project) return;
     const total = getTotalDuration(project);
-    let lastTimestamp = performance.now();
-    let animId = 0;
-
+    let last = performance.now();
+    let raf = 0;
     const tick = (now: number) => {
-      const dt = (now - lastTimestamp) / 1000;
-      lastTimestamp = now;
-      setCurrentTime((prev) => {
-        const next = prev + dt;
-        if (next >= total) {
-          setIsPlaying(false);
-          return 0;
-        }
+      const delta = (now - last) / 1000; last = now;
+      setCurrentTime(prev => {
+        const next = prev + delta;
+        if (next >= total) { setIsPlaying(false); return 0; }
         return next;
       });
-      animId = requestAnimationFrame(tick);
+      raf = requestAnimationFrame(tick);
     };
-
-    animId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animId);
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [isPlaying, project]);
 
-  // FASE 1: PROSES ONLINE (AI Storyboard + Unduh Aset ke IndexedDB)
-  const handleOnlineGenerate = async () => {
-    setErrorMsg(null);
-    setOutputVideoUrl(null);
-    setIsPlaying(false);
+  // Preview audio tracks alongside the canvas. The final MP4 is mixed independently by the renderer.
+  useEffect(() => {
+    if (!isPlaying || !project?.audioTracks?.length) return;
+    let cancelled = false;
+    const players: HTMLAudioElement[] = [];
+    const urls: string[] = [];
+    (async () => {
+      for (const track of project.audioTracks || []) {
+        const item = await db.assets.get(track.assetKey);
+        if (cancelled || !item?.blob) continue;
+        const url = URL.createObjectURL(item.blob); urls.push(url);
+        const audio = new Audio(url); players.push(audio);
+        audio.volume = Math.max(0, Math.min(1, track.volume));
+        const offset = Math.max(0, currentTime - track.startAt);
+        if (offset > 0 && offset < (track.duration || 99999)) audio.currentTime = offset;
+        if (currentTime < track.startAt) {
+          const wait = window.setTimeout(() => { if (!cancelled) audio.play().catch(() => {}); }, (track.startAt - currentTime) * 1000);
+          audio.addEventListener('ended', () => window.clearTimeout(wait), { once: true });
+        } else if (!track.duration || offset < track.duration) audio.play().catch(() => {});
+      }
+    })();
+    return () => { cancelled = true; players.forEach(p => { p.pause(); p.src = ''; }); urls.forEach(URL.revokeObjectURL); };
+  }, [isPlaying, project]);
 
-    if (!isOnline) {
-      setErrorMsg('Anda sedang Offline. Nyalakan internet untuk membuat proyek & mengunduh aset AI.');
-      return;
-    }
-
-    try {
-      setIsGeneratingOnline(true);
-      setOnlineProgress(5);
-
-      const { project: newProj, assets } = await generateOnlineAnimationPackage({
-        prompt,
-        aspectRatio,
-        apiKey,
-        onProgress: (step, pct) => {
-          setOnlineStatus(step);
-          setOnlineProgress(pct);
-        }
-      });
-
-      await saveProjectWithAssets(newProj, assets);
-      const verified = await verifyProjectOfflineReadiness(newProj);
-
-      setProject(newProj);
-      setOfflineVerified(verified);
-      setCurrentTime(0);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Terjadi kesalahan saat memproses fase online.');
-    } finally {
-      setIsGeneratingOnline(false);
-    }
-  };
-
-  // FASE 2: PROSES RENDER OFFLINE (100% Client-Side MP4)
-  const handleOfflineRender = async () => {
-    if (!project) return;
-    setErrorMsg(null);
-    setIsPlaying(false);
-
-    // Wajib dalam kondisi OFFLINE sesuai aturan arsitektur studio
-    if (isOnline) {
-      setErrorMsg(
-        'Koneksi internet masih aktif! Matikan Wi-Fi / Data Seluler (atau aktifkan Mode Pesawat) di Android Anda untuk memulai proses Render Offline.'
-      );
-      return;
-    }
-
-    try {
-      setIsRenderingOffline(true);
-      setRenderProgress(0);
-
-      const mp4Blob = await renderProjectOfflineToMp4({
-        project,
-        onProgress: (pct, status) => {
-          setRenderProgress(pct);
-          setRenderStatus(status);
-        }
-      });
-
-      const url = URL.createObjectURL(mp4Blob);
-      setOutputVideoUrl(url);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal merender video secara offline.');
-    } finally {
-      setIsRenderingOffline(false);
-    }
-  };
+  useEffect(() => () => { if (outputVideoUrl) URL.revokeObjectURL(outputVideoUrl); }, [outputVideoUrl]);
 
   const totalDuration = project ? getTotalDuration(project) : 0;
-  const isPortrait = (project?.aspectRatio || aspectRatio) === '9:16';
+  const fullScript = project?.scenes.map(s => s.narration).filter(Boolean).join('\n\n') || '';
+  const audioTracks = project?.audioTracks || [];
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
-      {/* Top Header & Network Status Bar */}
-      <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-            <Film className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="font-bold text-sm tracking-tight text-white">AutoAnim 2D Studio</h1>
-            <p className="text-[11px] text-slate-400">Hybrid Online AI • Offline Render</p>
-          </div>
+  const persistProject = async (next: AnimationProject, assets: any[] = []) => {
+    await saveProjectWithAssets(next, assets);
+    setProject(next);
+    setOfflineVerified(await verifyProjectOfflineReadiness(next));
+  };
+
+  const handleGenerate = async (sourceScript?: string) => {
+    setErrorMsg(null); setNotice(null); setOutputVideoUrl(null); setIsPlaying(false);
+    if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan Gemini.'); return; }
+    if (!apiKey.trim()) { setErrorMsg('Masukkan Gemini API Key terlebih dahulu. Generator lokal bukan AI Gemini dan hanya untuk demo.'); setShowApiConfig(true); return; }
+    try {
+      setIsGeneratingOnline(true); setOnlineProgress(4);
+      localStorage.setItem('autoanim_gemini_api_key', apiKey.trim());
+      localStorage.setItem('autoanim_gemini_model', model.trim() || DEFAULT_MODEL);
+      const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
+      await persistProject(result.project, result.assets);
+      setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh Gemini. Periksa naskah, lalu unggah voice-over Anda.');
+    } catch (e: any) { setErrorMsg(e?.message || 'Gagal membuat storyboard.'); }
+    finally { setIsGeneratingOnline(false); }
+  };
+
+  const updateSceneNarration = async (sceneId: string, value: string) => {
+    if (!project) return;
+    const scenes = project.scenes.map(s => s.id === sceneId ? { ...s, narration: value } : s);
+    await persistProject({ ...project, scenes, script: scenes.map(s => s.narration).filter(Boolean).join('\n\n') });
+  };
+
+  const updateWholeScript = async (value: string) => {
+    if (!project) return;
+    const paragraphs = value.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+    let chunks = paragraphs;
+    if (paragraphs.length < project.scenes.length) {
+      const sentences = value.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map(x => x.trim()).filter(Boolean) || [value];
+      const perScene = Math.max(1, Math.ceil(sentences.length / project.scenes.length));
+      chunks = project.scenes.map((_, i) => sentences.slice(i * perScene, (i + 1) * perScene).join(' ')).filter(Boolean);
+    }
+    const scenes = project.scenes.map((s, i) => ({ ...s, narration: chunks[i] ?? '' }));
+    await persistProject({ ...project, scenes, script: value });
+  };
+
+  const copyText = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); setNotice('Teks berhasil disalin.'); }
+    catch { setErrorMsg('Clipboard tidak diizinkan browser. Tekan lama teks lalu pilih Salin.'); }
+  };
+
+  const downloadText = (name: string, content: string, mime = 'text/plain') => {
+    const url = URL.createObjectURL(new Blob([content], { type: `${mime};charset=utf-8` }));
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+  };
+
+  const makeSrt = () => {
+    if (!project) return '';
+    let elapsed = 0;
+    return project.scenes.map((s, i) => {
+      const start = elapsed; elapsed += s.duration;
+      const fmt = (n: number) => { const ms = Math.round(n * 1000); const h = Math.floor(ms / 3600000); const m = Math.floor(ms % 3600000 / 60000); const sec = Math.floor(ms % 60000 / 1000); const milli = ms % 1000; return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')},${String(milli).padStart(3,'0')}`; };
+      return `${i + 1}\n${fmt(start)} --> ${fmt(elapsed)}\n${s.narration}\n`;
+    }).join('\n');
+  };
+
+  const handleAudioUpload = async (file: File | undefined, kind: AudioTrack['kind']) => {
+    if (!file || !project) return;
+    if (!file.type.startsWith('audio/') && !/\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) { setErrorMsg('File harus berupa audio MP3, WAV, M4A, AAC, OGG, atau format audio yang didukung browser.'); return; }
+    const key = `${project.id}_${kind}_${Date.now()}`;
+    const label = file.name;
+    const track: AudioTrack = { id: key, label, kind, assetKey: key, startAt: 0, volume: kind === 'music' ? 0.25 : 1 };
+    const asset = { key, projectId: project.id, type: 'audio' as const, mimeType: file.type || 'audio/mpeg', blob: file, createdAt: Date.now() };
+    const next = { ...project, audioTracks: [...(project.audioTracks || []), track] };
+    await persistProject(next, [asset]);
+    setNotice(`${kind === 'voiceover' ? 'Voice-over' : kind === 'music' ? 'Musik latar' : 'Efek suara'} berhasil ditambahkan ke timeline.`);
+  };
+
+  const updateTrack = async (id: string, patch: Partial<AudioTrack>) => {
+    if (!project) return;
+    const tracks = (project.audioTracks || []).map(t => t.id === id ? { ...t, ...patch } : t);
+    await persistProject({ ...project, audioTracks: tracks });
+  };
+
+  const removeTrack = async (id: string) => {
+    if (!project) return;
+    const track = (project.audioTracks || []).find(t => t.id === id);
+    const tracks = (project.audioTracks || []).filter(t => t.id !== id);
+    await db.assets.delete(id);
+    await persistProject({ ...project, audioTracks: tracks });
+    if (track) setNotice(`Trek ${track.label} dihapus.`);
+  };
+
+  const handleRender = async () => {
+    if (!project) return;
+    setErrorMsg(null); setIsPlaying(false);
+    if (isOnline) { setErrorMsg('Untuk menjaga proses render lokal, matikan internet terlebih dahulu. Setelah aplikasi tersimpan dan proyek siap, render berjalan di perangkat.'); return; }
+    if (!audioTracks.some(t => t.kind === 'voiceover')) { setErrorMsg('Belum ada voice-over. Unggah file VO Anda terlebih dahulu agar hasil video memiliki narasi suara.'); return; }
+    try {
+      setIsRenderingOffline(true); setRenderProgress(0);
+      const blob = await renderProjectOfflineToMp4({ project, onProgress: (p, s) => { setRenderProgress(p); setRenderStatus(s); } });
+      setOutputVideoUrl(URL.createObjectURL(blob));
+    } catch (e: any) { setErrorMsg(e?.message || 'Gagal merender MP4.'); }
+    finally { setIsRenderingOffline(false); }
+  };
+
+  const portrait = (project?.aspectRatio || aspectRatio) === '9:16';
+
+  return <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
+    <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">Gemini AI • Script • Audio Timeline • MP4</p></div></div>
+      <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border ${isOnline ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'}`}>{isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
+    </header>
+    <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
+      {errorMsg && <div className="bg-rose-950/70 border border-rose-700 text-rose-200 px-4 py-3 rounded-xl text-xs flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0"/><span>{errorMsg}</span></div>}
+      {notice && <div className="bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-xl text-xs">{notice}</div>}
+
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & Gemini AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API Gemini</button></div>
+        {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+          <label className="text-xs text-slate-400">Google Gemini API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel Gemini API Key dari Google AI Studio" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
+          <label className="text-xs text-slate-400">Model Gemini</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
+          <p className="text-[10px] text-amber-300">Key disimpan di penyimpanan lokal browser pada perangkat ini. Jangan bagikan perangkat atau key. API key di browser tidak dapat disembunyikan dari pemilik perangkat.</p>
+          <button onClick={() => { localStorage.setItem('autoanim_gemini_api_key', apiKey.trim()); localStorage.setItem('autoanim_gemini_model', model.trim()); setNotice('Pengaturan Gemini disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
+        </div>}
+        <div><label className="block text-xs text-slate-400 mb-1.5">Ide / topik animasi</label><textarea rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm" placeholder="Jelaskan topik, tujuan, gaya visual, audiens, dan pesan utama..."/></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label className="block text-xs text-slate-400 mb-1.5">Rasio video</label><select value={aspectRatio} onChange={e => setAspectRatio(e.target.value as any)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"><option value="9:16">9:16 — Shorts / Reels / TikTok</option><option value="16:9">16:9 — YouTube / Landscape</option></select></div>
+          <div><label className="block text-xs text-slate-400 mb-1.5">Durasi target</label><select value={durationPreset} onChange={e => setDurationPreset(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs">{DURATION_PRESETS.map(v => <option key={v} value={String(v)}>{v} detik</option>)}<option value="custom">Custom (5–300 detik)</option></select>{durationPreset === 'custom' && <input type="number" min="5" max="300" value={customDuration} onChange={e => setCustomDuration(e.target.value)} className="mt-2 w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"/>}</div>
         </div>
+        <button disabled={isGeneratingOnline || !isOnline} onClick={handleGenerate} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'Gemini sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan Gemini'}</button>
+        {isGeneratingOnline && <div><div className="flex justify-between text-[11px] text-indigo-300 mb-1"><span>{onlineStatus}</span><span>{onlineProgress}%</span></div><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-indigo-500" style={{width:`${onlineProgress}%`}}/></div></div>}
+      </section>
 
-        <div
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
-            isOnline
-              ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
-              : 'bg-amber-950/80 text-amber-300 border-amber-600/60'
-          }`}
-        >
-          {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-          <span>{isOnline ? 'ONLINE (Fase AI)' : 'OFFLINE (Siap Render)'}</span>
-        </div>
-      </header>
-
-      <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
-        {/* Error Banner */}
-        {errorMsg && (
-          <div className="bg-rose-950/70 border border-rose-700/70 text-rose-200 px-4 py-3 rounded-2xl text-xs flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {/* FASE 1: PRA-PRODUKSI ONLINE */}
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4 shadow-xl">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-indigo-600/30 text-indigo-300 text-xs font-bold flex items-center justify-center border border-indigo-500/40">
-                1
-              </span>
-              <h2 className="font-semibold text-sm text-white">Storyboard & Aset (Proses Online)</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowApiConfig(!showApiConfig)}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>API Key</span>
-            </button>
-          </div>
-
-          {showApiConfig && (
-            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
-              <label className="block text-[11px] text-slate-400">
-                Opsional: OpenAI / LLM API Key (Kosongkan untuk memakai Procedural AI Director bawaan)
-              </label>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-..."
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs text-slate-400 mb-1.5">Ide Cerita / Prompt Animasi 2D</label>
-            <textarea
-              rows={2}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Contoh: Penjelajah luar angkasa menemukan planet kristal..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setAspectRatio('9:16')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  aspectRatio === '9:16'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                9:16 (Shorts/Reels)
-              </button>
-              <button
-                type="button"
-                onClick={() => setAspectRatio('16:9')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  aspectRatio === '16:9'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                16:9 (YouTube)
-              </button>
-            </div>
-
-            <button
-              type="button"
-              disabled={isGeneratingOnline || !isOnline}
-              onClick={handleOnlineGenerate}
-              className="flex-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-lg shadow-indigo-600/20"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>{isGeneratingOnline ? 'Memproses...' : 'Buat Storyboard & Simpan'}</span>
-            </button>
-          </div>
-
-          {isGeneratingOnline && (
-            <div className="space-y-1.5 pt-1">
-              <div className="flex justify-between text-[11px] text-indigo-300">
-                <span>{onlineStatus}</span>
-                <span>{onlineProgress}%</span>
-              </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-indigo-500 h-full transition-all duration-300"
-                  style={{ width: `${onlineProgress}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {offlineVerified && project && (
-            <div className="bg-emerald-950/40 border border-emerald-800/50 rounded-xl px-3 py-2.5 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 text-emerald-300">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Aset audio sintetis tersimpan di IndexedDB (bukan voice-over manusia).</span>
-              </div>
-              <span className="text-[11px] font-mono text-emerald-400 flex items-center gap-1">
-                <HardDrive className="w-3 h-3" /> READY
-              </span>
-            </div>
-          )}
+      {project && <>
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between"><h2 className="font-semibold text-sm">2. Storyboard & Preview</h2><span className="text-xs text-slate-400">{project.scenes.length} scene • {totalDuration.toFixed(1)}s</span></div>
+          <div className="bg-black rounded-xl border border-slate-800 overflow-hidden flex justify-center"><canvas ref={canvasRef} width={portrait ? 1080 : 1920} height={portrait ? 1920 : 1080} className={portrait ? 'max-h-[440px] aspect-[9/16] object-contain' : 'w-full aspect-video object-contain'}/></div>
+          <div className="flex items-center gap-3"><button onClick={() => setIsPlaying(v => !v)} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
+          <div className="space-y-2">{project.scenes.map((s,i) => <div key={s.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3"><div className="flex justify-between gap-2"><b className="text-xs">{i+1}. {s.title}</b><span className="text-[10px] text-slate-500">{s.duration.toFixed(1)}s</span></div><p className="text-xs text-slate-400 mt-1">{s.visualDescription}</p><p className="text-[11px] text-indigo-200 mt-2">SFX cue: {(s.soundCues || []).join(', ') || '—'}</p></div>)}</div>
         </section>
 
-        {/* KANVAS PREVIEW REAL-TIME */}
-        {project && (
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                Preview Kanvas ({project.scenes.length} Adegan • {totalDuration.toFixed(1)}d)
-              </h3>
-              <span className="text-xs font-mono text-slate-400">
-                {currentTime.toFixed(1)}s / {totalDuration.toFixed(1)}s
-              </span>
-            </div>
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <button onClick={() => setExpandedScript(v => !v)} className="w-full flex justify-between items-center"><h2 className="font-semibold text-sm">3. Full Script / Subtitle (bisa diedit & disalin)</h2><FileText className="w-4 h-4"/></button>
+          {expandedScript && <>
+            <p className="text-xs text-slate-400">Naskah tersusun mengikuti urutan adegan dan durasi. CTA follow dan komentar dibuat kontekstual oleh Gemini di bagian penutup.</p>
+            <textarea value={project.script ?? fullScript} onChange={e => setProject({ ...project, script: e.target.value })} onBlur={e => updateWholeScript(e.target.value)} rows={10} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm leading-relaxed"/>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2"><button onClick={() => copyText(project.script || fullScript)} className="bg-indigo-600 rounded-lg p-2.5 text-xs flex justify-center gap-1"><Copy className="w-3.5 h-3.5"/> Salin full script</button><button onClick={() => downloadText('autoanim-script.txt', project.script || fullScript)} className="bg-slate-800 rounded-lg p-2.5 text-xs">Unduh TXT</button><button onClick={() => downloadText('autoanim-subtitle.srt', makeSrt(), 'text/srt')} className="bg-slate-800 rounded-lg p-2.5 text-xs">Unduh SRT</button><label className="bg-slate-800 rounded-lg p-2.5 text-xs text-center cursor-pointer">Import TXT<input type="file" accept=".txt,text/plain" className="hidden" onChange={async e => { const f=e.target.files?.[0]; if(f){ const text=await f.text(); setProject(p=>p?{...p,script:text}:p); await updateWholeScript(text); setNotice('Naskah TXT diimpor.'); } e.currentTarget.value=''; }}/></label></div>
+            <button onClick={() => handleGenerate(project.script || fullScript)} disabled={isGeneratingOnline || !isOnline} className="w-full bg-violet-700 hover:bg-violet-600 disabled:opacity-40 rounded-lg p-2.5 text-xs font-semibold">Regenerate Storyboard dari Script Ini</button>
+            <div className="border-t border-slate-800 pt-3 space-y-2"><h3 className="text-xs font-semibold">Edit VO per adegan</h3>{project.scenes.map((s,i) => <div key={s.id}><div className="flex items-center justify-between"><label className="text-[11px] text-slate-400">Scene {i+1} — {s.title}</label><button onClick={() => copyText(s.narration)} className="text-[10px] text-indigo-300">Salin scene</button></div><textarea rows={2} value={s.narration} onChange={e => setProject(p => p ? {...p, scenes:p.scenes.map(x => x.id===s.id ? {...x,narration:e.target.value}:x), script:p.scenes.map(x => x.id===s.id ? e.target.value : x.narration).join('\n\n')} : p)} onBlur={e => updateSceneNarration(s.id,e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs"/></div>)}</div>
+          </>}
+        </section>
 
-            <div className="relative w-full bg-black rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
-              <canvas
-                ref={canvasRef}
-                width={isPortrait ? 1080 : 1920}
-                height={isPortrait ? 1920 : 1080}
-                className={`${
-                  isPortrait ? 'max-h-[420px] aspect-[9/16]' : 'w-full aspect-video'
-                } object-contain`}
-              />
-            </div>
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <h2 className="font-semibold text-sm">4. Audio Studio — Upload & Timeline</h2>
+          <p className="text-xs text-slate-400">Buat voice-over dari script memakai perekam atau layanan pilihan Anda, lalu unggah MP3/WAV di sini. Tidak ada TTS otomatis. Audio akan digabung ke MP4 saat ekspor.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label className="cursor-pointer bg-indigo-600 rounded-xl p-3 text-center"><Mic className="w-5 h-5 mx-auto mb-1"/><span className="text-xs font-semibold">Upload Voice-over</span><input type="file" accept="audio/*,.mp3,.wav,.m4a" className="hidden" onChange={e => handleAudioUpload(e.target.files?.[0], 'voiceover')}/></label>
+            <label className="cursor-pointer bg-slate-800 rounded-xl p-3 text-center"><Music className="w-5 h-5 mx-auto mb-1"/><span className="text-xs font-semibold">Upload Musik</span><input type="file" accept="audio/*,.mp3,.wav,.m4a" className="hidden" onChange={e => handleAudioUpload(e.target.files?.[0], 'music')}/></label>
+            <label className="cursor-pointer bg-slate-800 rounded-xl p-3 text-center"><Volume2 className="w-5 h-5 mx-auto mb-1"/><span className="text-xs font-semibold">Upload SFX</span><input type="file" accept="audio/*,.mp3,.wav,.m4a" className="hidden" onChange={e => handleAudioUpload(e.target.files?.[0], 'sfx')}/></label>
+          </div>
+          {!audioTracks.length && <div className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded-lg p-3">Belum ada audio. MP4 tidak akan memiliki suara sampai Anda menambahkan VO. Musik dan efek suara dapat ditambahkan sebagai trek terpisah.</div>}
+          <div className="space-y-3">{audioTracks.map(track => <div key={track.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+            <div className="flex justify-between items-center gap-2"><div className="flex items-center gap-2"><span className="text-indigo-300">{track.kind === 'voiceover' ? <Mic className="w-4 h-4"/> : track.kind === 'music' ? <Music className="w-4 h-4"/> : <Volume2 className="w-4 h-4"/>}</span><div><p className="text-xs font-semibold">{track.kind === 'voiceover' ? 'VOICE-OVER' : track.kind === 'music' ? 'BACKGROUND MUSIC' : 'SOUND EFFECT'}</p><p className="text-[10px] text-slate-500 truncate max-w-[220px]">{track.label}</p></div></div><button onClick={() => removeTrack(track.id)} className="text-rose-300 p-1"><Trash2 className="w-4 h-4"/></button></div>
+            <div className="grid grid-cols-2 gap-3"><label className="text-[10px] text-slate-400">Mulai pada (detik)<input type="number" min="0" step="0.1" value={track.startAt} onChange={e => updateTrack(track.id,{startAt:Math.max(0,Number(e.target.value)||0)})} className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"/></label><label className="text-[10px] text-slate-400">Volume: {Math.round(track.volume*100)}%<input type="range" min="0" max="1" step="0.05" value={track.volume} onChange={e => updateTrack(track.id,{volume:Number(e.target.value)})} className="mt-2 w-full accent-indigo-500"/></label></div>
+          </div>)}</div>
+          <div className="bg-slate-950 rounded-lg p-3"><div className="flex items-center gap-2 text-xs text-slate-300 mb-2"><Clock3 className="w-4 h-4"/> Timeline ({totalDuration.toFixed(1)} detik)</div><div className="space-y-1">{['voiceover','music','sfx'].map(kind => <div key={kind} className="flex items-center gap-2"><span className="w-16 text-[9px] uppercase text-slate-500">{kind === 'voiceover' ? 'VO' : kind === 'music' ? 'MUSIC' : 'SFX'}</span><div className="relative flex-1 h-5 bg-slate-800 rounded overflow-hidden">{audioTracks.filter(t=>t.kind===kind).map(t=><div key={t.id} className={`absolute top-1 bottom-1 rounded ${kind==='voiceover'?'bg-indigo-500':kind==='music'?'bg-emerald-600':'bg-amber-500'}`} style={{left:`${Math.min(100,t.startAt/Math.max(1,totalDuration)*100)}%`,width:`${Math.max(4,Math.min(100,(t.duration||Math.max(2,totalDuration-t.startAt))/Math.max(1,totalDuration)*100))}%`}}/>)}</div></div>)}</div></div>
+        </section>
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsPlaying(!isPlaying)}
-                className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white transition"
-              >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={totalDuration}
-                step={0.05}
-                value={currentTime}
-                onChange={(e) => {
-                  setIsPlaying(false);
-                  setCurrentTime(parseFloat(e.target.value));
-                }}
-                className="flex-1 accent-indigo-500"
-              />
-            </div>
-          </section>
-        )}
-
-        {/* FASE 2: RENDER VIDEO MP4 (WAJIB OFFLINE) */}
-        {project && (
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center border border-amber-500/40">
-                  2
-                </span>
-                <h2 className="font-semibold text-sm text-white">
-                  Render Video MP4 (Wajib Offline)
-                </h2>
-              </div>
-              <span className="text-[11px] text-slate-400">WebCodecs H.264 + AAC</span>
-            </div>
-
-            {isOnline ? (
-              <div className="bg-amber-950/40 border border-amber-700/50 rounded-xl p-3 text-xs text-amber-200 space-y-1">
-                <p className="font-semibold">Langkah Selanjutnya: Matikan Internet Anda</p>
-                <p className="text-amber-300/80">
-                  Aktifkan Mode Pesawat atau matikan Wi-Fi/Data Seluler di Android Anda. Tombol
-                  render offline akan otomatis terbuka begitu koneksi terputus.
-                </p>
-              </div>
-            ) : (
-              <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-3 text-xs text-emerald-200">
-                Perangkat sedang offline. Render berjalan di browser; dukungan codec dan kapasitas perangkat tetap harus tersedia.
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={isRenderingOffline || isOnline || !offlineVerified}
-              onClick={handleOfflineRender}
-              className="w-full bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-lg shadow-amber-500/20"
-            >
-              <Film className="w-4 h-4" />
-              <span>
-                {isRenderingOffline
-                  ? `Merender Offline (${renderProgress}%)...`
-                  : isOnline
-                  ? 'Matikan Internet untuk Membuka Render Offline'
-                  : 'Mulai Render Video MP4 Offline'}
-              </span>
-            </button>
-
-            {isRenderingOffline && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-[11px] text-amber-300">
-                  <span>{renderStatus}</span>
-                  <span>{renderProgress}%</span>
-                </div>
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                  <div
-                    className="bg-amber-400 h-full transition-all duration-200"
-                    style={{ width: `${renderProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {outputVideoUrl && (
-              <div className="pt-2 space-y-3 border-t border-slate-800">
-                <video
-                  src={outputVideoUrl}
-                  controls
-                  playsInline
-                  className="w-full max-h-[380px] rounded-xl bg-black border border-slate-700"
-                />
-                <a
-                  href={outputVideoUrl}
-                  download={`autoanim-2d-${Date.now()}.mp4`}
-                  className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Simpan Video MP4 ke Galeri Android</span>
-                </a>
-              </div>
-            )}
-          </section>
-        )}
-      </main>
-    </div>
-  );
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">5. Export MP4</h2><span className="text-[10px] text-slate-400">H.264 + AAC</span></div>
+          {isOnline ? <p className="text-xs text-amber-200 bg-amber-950/50 border border-amber-900 rounded-lg p-3">Matikan internet untuk menjalankan render lokal/offline. Pastikan proyek dan file audio sudah tersimpan.</p> : <p className="text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-900 rounded-lg p-3">Perangkat offline. Audio akan di-mix menjadi satu trek AAC bersama video.</p>}
+          <p className="text-[10px] text-slate-500">Status penyimpanan lokal: {offlineVerified ? 'READY' : 'Periksa ulang file audio tersimpan'}</p>
+          <button disabled={isOnline || isRenderingOffline || !audioTracks.some(t=>t.kind==='voiceover')} onClick={handleRender} className="w-full bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold rounded-xl py-3 text-sm"><Film className="w-4 h-4 inline mr-2"/>{isRenderingOffline ? `Merender ${renderProgress}%...` : 'Render Video MP4 dengan Audio'}</button>
+          {isRenderingOffline && <div><p className="text-xs text-amber-300 mb-1">{renderStatus}</p><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-amber-400" style={{width:`${renderProgress}%`}}/></div></div>}
+          {outputVideoUrl && <div className="space-y-2 border-t border-slate-800 pt-3"><video src={outputVideoUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={outputVideoUrl} download="autoanim-2d-studio.mp4" className="block text-center bg-emerald-600 rounded-xl p-3 text-xs font-semibold"><Download className="w-4 h-4 inline mr-2"/>Download MP4</a></div>}
+        </section>
+      </>}
+      <p className="text-[10px] text-slate-600 text-center">AutoAnim 2D Studio • Gemini API dipakai hanya untuk generasi storyboard. Rendering dan mixing audio dilakukan di perangkat.</p>
+    </main>
+  </div>;
 }
