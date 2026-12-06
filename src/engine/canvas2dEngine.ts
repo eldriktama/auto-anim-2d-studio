@@ -12,12 +12,13 @@ export function interpolateKeyframes(keyframes: KeyframeProp[], localTime: numbe
   if (keyframes.length === 0) {
     return { time: 0, x: 540, y: 540, scale: 1, rotation: 0, opacity: 1 };
   }
-  if (localTime <= keyframes[0].time) return keyframes[0];
-  if (localTime >= keyframes[keyframes.length - 1].time) return keyframes[keyframes.length - 1];
+  const ordered = [...keyframes].sort((a, b) => a.time - b.time);
+  if (localTime <= ordered[0].time) return ordered[0];
+  if (localTime >= ordered[ordered.length - 1].time) return ordered[ordered.length - 1];
 
-  for (let i = 0; i < keyframes.length - 1; i++) {
-    const k1 = keyframes[i];
-    const k2 = keyframes[i + 1];
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const k1 = ordered[i];
+    const k2 = ordered[i + 1];
     if (localTime >= k1.time && localTime <= k2.time) {
       const span = Math.max(0.0001, k2.time - k1.time);
       const rawT = (localTime - k1.time) / span;
@@ -32,7 +33,7 @@ export function interpolateKeyframes(keyframes: KeyframeProp[], localTime: numbe
       };
     }
   }
-  return keyframes[keyframes.length - 1];
+  return ordered[ordered.length - 1];
 }
 
 function drawActor(
@@ -156,6 +157,10 @@ export function renderFrameAtTime(
 ): void {
   // Cari adegan aktif berdasarkan globalTime
   let elapsed = 0;
+  if (!project.scenes.length) {
+    ctx.clearRect(0, 0, width, height);
+    return;
+  }
   let activeScene: AnimationScene = project.scenes[project.scenes.length - 1];
   let localTime = activeScene.duration;
 
