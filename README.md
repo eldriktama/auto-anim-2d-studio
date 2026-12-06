@@ -31,3 +31,27 @@ Studio animasi 2D otomatis yang berjalan langsung di browser Android (Chrome / B
 
 - Menghapus registrasi `coi-serviceworker.js` terpisah karena bertabrakan dengan service worker PWA pada scope yang sama. Aplikasi ini tidak memakai SharedArrayBuffer sehingga helper COI terpisah tidak diperlukan untuk alur WebCodecs yang digunakan.
 - Memperbaiki path entry Vite agar deployment pada GitHub Pages subpath tidak mengarah ke `/src/main.tsx`.
+
+
+## Deployment jika GitHub Pages tetap menggunakan mode Branch
+
+Source React/TypeScript tidak boleh dipublikasikan langsung dari branch `main` sebagai website.
+GitHub Pages harus menerima hasil kompilasi Vite (`dist`), bukan file `src/*.tsx`.
+
+Revisi ini menggunakan GitHub Actions hanya untuk membangun aplikasi, lalu menyalin isi `dist`
+ke branch `gh-pages`. Untuk mempertahankan mode **Deploy from a branch**:
+
+1. Upload/commit seluruh source proyek ini ke branch `main` repository.
+2. Buka **Settings > Pages**.
+3. Pada **Build and deployment > Source**, pilih **Deploy from a branch**.
+4. Pilih branch **gh-pages**, folder **/(root)**, lalu Save.
+5. Buka tab **Actions** dan jalankan workflow **Build and publish AutoAnim 2D Studio**
+   dengan **Run workflow**, atau buat commit baru ke `main`.
+6. Tunggu job hijau. Workflow akan membuat/memperbarui branch `gh-pages` berisi website hasil build.
+7. Buka `https://eldriktama.github.io/auto-anim-2d-studio/`.
+
+Jangan memilih `main / (root)` sebagai sumber Pages. Branch `main` berisi source code, bukan hasil build.
+Jangan upload folder `src` sebagai website. Setelah deployment pertama, setiap push ke `main` akan membangun
+ulang aplikasi dan memperbarui `gh-pages`.
+
+Vite base path dikunci ke `/auto-anim-2d-studio/` agar aset JS/CSS dimuat dari subpath repository yang benar.

@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  base: './', // Mendukung deployment langsung di GitHub Pages (subpath) maupun root domain
+  base: '/auto-anim-2d-studio/', // GitHub Pages project site: /<repository>/
   plugins: [
     react(),
     VitePWA({
