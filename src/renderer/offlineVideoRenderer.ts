@@ -73,22 +73,22 @@ export async function renderProjectOfflineToMp4({ project, onProgress }: RenderP
   if (!videoSupport.supported) throw new Error('Perangkat tidak mendukung konfigurasi H.264 yang diminta.');
   if (!audioSupport.supported) throw new Error('Perangkat tidak mendukung AAC-LC untuk ekspor MP4.');
 
-  onProgress(7, 'Memuat aset audio dari penyimpanan lokal...');
+  onProgress(7, 'Mencampur voice-over, musik, dan efek suara...');
   const offlineAudio = new OfflineAudioContext(1, totalAudioSamples, sampleRate);
-  const combinedPcm = new Float32Array(totalAudioSamples);
-  let offsetSec = 0;
-  for (const scene of project.scenes) {
-    if (scene.audioAssetKey) {
-      const blob = await getAssetBlob(scene.audioAssetKey);
-      if (!blob) throw new Error(`Aset audio adegan "${scene.title}" tidak ditemukan. Simpan ulang proyek saat online.`);
-      const decoded = await offlineAudio.decodeAudioData(await blob.arrayBuffer());
-      const samples = decoded.getChannelData(0);
-      const start = Math.floor(offsetSec * sampleRate);
-      const count = Math.min(samples.length, totalAudioSamples - start);
-      if (count > 0) combinedPcm.set(samples.subarray(0, count), start);
-    }
-    offsetSec += scene.duration;
+  for (const track of project.audioTracks || []) {
+    const blob = await getAssetBlob(track.assetKey);
+    if (!blob) throw new Error(`File audio untuk trek "${track.label}" tidak ditemukan. Unggah ulang file tersebut.`);
+    const decoded = await offlineAudio.decodeAudioData(await blob.arrayBuffer());
+    const source = offlineAudio.createBufferSource();
+    source.buffer = decoded;
+    const gain = offlineAudio.createGain();
+    gain.gain.value = Math.max(0, Math.min(2, Number(track.volume) || 0));
+    source.connect(gain);
+    gain.connect(offlineAudio.destination);
+    source.start(Math.max(0, Number(track.startAt) || 0));
   }
+  const renderedAudio = await offlineAudio.startRendering();
+  const mixedPcm = renderedAudio.getChannelData(0);
 
   onProgress(10, 'Menyiapkan kanvas dan encoder...');
   const canvas = new OffscreenCanvas(width, height);
@@ -143,7 +143,7 @@ export async function renderProjectOfflineToMp4({ project, onProgress }: RenderP
     for (let offset = 0; offset < totalAudioSamples; offset += chunkSize) {
       if (encoderFailure) throw encoderFailure;
       await waitForEncoderQueue(audioEncoder);
-      const slice = combinedPcm.subarray(offset, Math.min(offset + chunkSize, totalAudioSamples));
+      const slice = mixedPcm.subarray(offset, Math.min(offset + chunkSize, totalAudioSamples));
       const data = new AudioData({
         format: 'f32', sampleRate, numberOfFrames: slice.length, numberOfChannels: 1,
         timestamp: Math.round((offset / sampleRate) * 1_000_000), data: slice
