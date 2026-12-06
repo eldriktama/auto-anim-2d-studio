@@ -30,7 +30,6 @@ export async function saveProjectWithAssets(
   assets: CachedAsset[]
 ): Promise<void> {
   await db.transaction('rw', db.projects, db.assets, async () => {
-    await db.assets.where('projectId').equals(project.id).delete();
     if (assets.length > 0) {
       await db.assets.bulkPut(assets);
     }
@@ -50,8 +49,9 @@ export async function verifyProjectOfflineReadiness(project: AnimationProject): 
   if (!project || !Array.isArray(project.scenes) || project.scenes.length === 0) return false;
   for (const scene of project.scenes) {
     if (!Number.isFinite(scene.duration) || scene.duration <= 0) return false;
-    if (!scene.audioAssetKey) return false;
-    const asset = await db.assets.get(scene.audioAssetKey);
+  }
+  for (const track of project.audioTracks || []) {
+    const asset = await db.assets.get(track.assetKey);
     if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
   }
   return true;
