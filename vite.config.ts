@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'coi-serviceworker.js'],
+      includeAssets: ['favicon.svg'],
       manifest: {
         name: 'AutoAnim 2D Studio',
         short_name: 'AutoAnim2D',
