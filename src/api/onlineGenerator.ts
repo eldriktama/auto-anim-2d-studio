@@ -66,7 +66,7 @@ export async function generateOnlineAnimationPackage(params: {
     throw new Error('Koneksi internet diperlukan untuk tahap AI Storyboard & Unduh Aset.');
   }
 
-  onProgress('Menghubungi AI Director untuk menyusun naskah & keyframe...', 20);
+  onProgress(apiKey?.trim() ? 'Menghubungi layanan LLM untuk menyusun storyboard...' : 'Menyusun storyboard dengan generator prosedural lokal...', 20);
 
   const isPortrait = aspectRatio === '9:16';
   const width = isPortrait ? 1080 : 1920;
@@ -98,22 +98,42 @@ Setiap scene memiliki: id, title, duration (3 sampai 5 detik), bgGradient ([hex1
         })
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        const raw = data.choices?.[0]?.message?.content || '';
-        const cleaned = raw.replace(/```json|```/g, '').trim();
-        const parsed = JSON.parse(cleaned);
-        if (Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
-          scenes = parsed.scenes;
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(`LLM API ${res.status}: ${detail.slice(0, 500) || res.statusText}`);
+      }
+      const data = await res.json();
+      const raw = data.choices?.[0]?.message?.content || '';
+      if (!raw) throw new Error('Respons API kosong. Pastikan model dan format endpoint kompatibel dengan OpenAI Chat Completions.');
+      const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+      const parsed = JSON.parse(cleaned);
+      if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
+        throw new Error('Respons AI tidak berisi array scenes yang valid.');
+      }
+      const parsedScenes = parsed.scenes as AnimationScene[];
+      scenes = parsedScenes;
+      for (const [index, scene] of parsedScenes.entries()) {
+        if (!scene || !Number.isFinite(scene.duration) || scene.duration <= 0 ||
+            !Array.isArray(scene.bgGradient) || scene.bgGradient.length !== 2 ||
+            !Array.isArray(scene.cameraZoom) || scene.cameraZoom.length !== 2 ||
+            !Array.isArray(scene.actors) || typeof scene.narration !== 'string') {
+          throw new Error(`Struktur adegan ke-${index + 1} tidak valid.`);
+        }
+        for (const actor of scene.actors) {
+          if (!Array.isArray(actor.keyframes) || actor.keyframes.length === 0) {
+            throw new Error(`Keyframe aktor pada adegan ke-${index + 1} kosong atau tidak valid.`);
+          }
+          actor.keyframes.sort((a, b) => a.time - b.time);
         }
       }
     } catch (err) {
-      console.warn('Fallback ke Procedural AI Director:', err);
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`AI Director gagal: ${message}. Periksa API key, endpoint, model, kuota, dan format respons. Generator lokal hanya digunakan jika API key dikosongkan.`);
     }
   }
 
-  // Simulasi pemrosesan cloud & pembuatan storyboard prosedural presisi tinggi
-  await new Promise((r) => setTimeout(r, 600));
+  // Mode generator prosedural lokal (bukan panggilan AI/cloud).
+  if (!apiKey || apiKey.trim().length <= 10) await new Promise((r) => setTimeout(r, 150));
 
   if (!scenes) {
     const cleanTopic = prompt.trim() || 'Petualangan Masa Depan';
@@ -248,8 +268,7 @@ Setiap scene memiliki: id, title, duration (3 sampai 5 detik), bgGradient ([hex1
     ];
   }
 
-  onProgress('Mengunduh & menyintesis trek audio ke penyimpanan offline (IndexedDB)...', 65);
-  await new Promise((r) => setTimeout(r, 500));
+  onProgress('Membuat trek audio sintetis placeholder untuk pengujian dan menyimpannya secara lokal...', 65);
 
   const assets: CachedAsset[] = [];
   scenes.forEach((scene, idx) => {
