@@ -1,28 +1,26 @@
-# AutoAnim 2D Studio — Review & Patch Notes
+# Revisi AutoAnim 2D Studio — Gemini + Audio Workflow
 
-## Scope
-Reviewed the uploaded source archive and compared the live raw GitHub renderer/package files. Changes are based on the supplied source tree; the live repository could not be cloned in this environment.
+## Masalah versi sebelumnya
 
-## Changes
+- AI Director masih memakai endpoint OpenAI-compatible dan model `gpt-4o-mini`.
+- UI API Key meminta OpenAI/LLM key, sehingga key Gemini tidak dapat dipakai langsung.
+- Storyboard hanya tiga scene sederhana dengan total sekitar 10,5 detik dan tidak ada pemilih durasi.
+- Audio yang dibuat adalah nada placeholder yang menyerupai suara, bukan voice-over.
+- Tidak ada editor naskah penuh, tombol salin, ekspor TXT/SRT, atau alur upload VO.
+- Renderer hanya menggabungkan aset audio per scene; tidak ada track VO/music/SFX yang bisa diatur.
 
-- Hardened offline MP4 export: validates project/scenes/duration, checks H.264 and AAC support, checks OffscreenCanvas/OfflineAudioContext/WebCodecs availability, limits duration to five minutes, applies encoder queue backpressure, closes VideoFrame/AudioData objects, awaits both encoder flushes, and surfaces encoder errors instead of returning a possibly broken file.
-- Hardened LLM storyboard handling: HTTP/API/JSON/schema failures now surface as actionable errors instead of silently falling back to procedural output. Keyframes are sorted before rendering.
-- Improved offline readiness checks: empty projects, invalid durations, missing audio keys, missing blobs, and empty blobs are rejected.
-- Fixed GitHub Pages entry path to be relative and restored zoom accessibility in the viewport.
-- Removed the separate COI service-worker registration because it shared the application scope with the PWA service worker. The current code path uses WebCodecs and does not use SharedArrayBuffer.
-- Added GitHub Actions Pages deployment workflow.
-- Updated UI copy and README to disclose that built-in audio is synthetic placeholder audio, not voice-over/TTS.
+## Perubahan pada revisi ini
 
-## Known limitations not solved by this patch
+- Mengganti pemanggilan OpenAI Chat Completions dengan Gemini Interactions REST API, memakai header `x-goog-api-key` dan model default `gemini-3.8-flash`.
+- Menambahkan penanganan pesan error untuk model tidak tersedia, key/akses ditolak, kuota 429, respons kosong, dan JSON tidak valid.
+- Menambahkan pilihan durasi 15/30/60/90/120 detik dan custom 5–300 detik. Durasi scene dinormalisasi agar total sesuai target.
+- Meningkatkan instruksi AI Director untuk menghasilkan hook, alur retensi, payoff, gerak visual/keyframe, cue SFX, dan CTA follow + komentar yang spesifik topik.
+- Menghapus generator suara prosodi palsu. Naskah scene menjadi sumber script lengkap yang dapat diedit, disalin, dan diekspor TXT/SRT.
+- Menambahkan upload track Voice-over, Background Music, dan Sound Effect, beserta pengaturan start offset dan volume.
+- Menambahkan SFX sintetis sederhana berdasarkan cue scene sebagai track bawaan. SFX ini dapat diganti atau ditambah dengan upload file sendiri.
+- Menambahkan playback audio track pada preview dan pencampuran semua track melalui OfflineAudioContext sebelum encoding AAC.
+- Memperbarui IndexedDB agar file audio proyek tetap tersimpan ketika metadata proyek diperbarui.
 
-- The built-in WAV generator is a synthesized tone, not speech synthesis. Real Indonesian voice-over requires a TTS provider or user-supplied narration audio.
-- Characters remain simple Canvas vector drawings. There is no full character rig, skeletal animation, lip-sync analysis, or imported layered artwork workflow.
-- The API integration is OpenAI Chat Completions-compatible and hardcodes `gpt-4o-mini`; it is not a universal adapter for every provider/model.
-- The API key is sent directly from the browser. Do not use a high-value production key in a public client-side deployment; a protected backend proxy is required for production.
-- A successful TypeScript/build/Android device test could not be completed because package installation timed out and dependencies were unavailable in the execution environment. No claim of a passing production build is made.
+## Hal yang belum dapat dinyatakan terverifikasi di lingkungan ini
 
-## Validation performed
-
-- Inspected source files and live raw GitHub versions of `offlineVideoRenderer.ts` and `package.json`.
-- Ran global TypeScript diagnostics. No remaining diagnostics were reported in the changed engine/API files; renderer diagnostics were limited to the missing `mp4-muxer` package in this environment.
-- Full app build and real-device MP4 playback remain unverified until dependencies can be installed and the project is run on a supported HTTPS browser/device.
+Build penuh dan uji perangkat Android belum dijalankan karena dependensi npm tidak tersedia di lingkungan pemeriksaan ini. Uji akhir tetap harus dilakukan melalui `npm install`, `npm run build`, lalu tes langsung di Chrome Android HTTPS dengan Gemini API key dan file audio nyata. Jangan menganggap kompatibilitas WebCodecs perangkat sudah terjamin sebelum tes tersebut berhasil.
