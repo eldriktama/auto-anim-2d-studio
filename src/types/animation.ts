@@ -1,9 +1,9 @@
 export interface KeyframeProp {
-  time: number; // detik relatif dari awal adegan
-  x: number;    // 0 - 1080 (koordinat kanvas 1080x1920 atau 1920x1080)
+  time: number;
+  x: number;
   y: number;
   scale: number;
-  rotation: number; // derajat
+  rotation: number;
   opacity: number;
 }
 
@@ -15,19 +15,30 @@ export interface SceneActor {
   primaryColor: string;
   secondaryColor: string;
   label?: string;
-  talking?: boolean; // Aktifkan animasi lip-sync otomatis
+  talking?: boolean;
   keyframes: KeyframeProp[];
 }
 
 export interface AnimationScene {
   id: string;
   title: string;
-  duration: number; // dalam detik
+  duration: number;
   bgGradient: [string, string];
-  cameraZoom: [number, number]; // [startZoom, endZoom]
+  cameraZoom: [number, number];
   narration: string;
-  audioAssetKey?: string; // Referensi ke IndexedDB
+  visualDescription?: string;
+  soundCues?: string[];
   actors: SceneActor[];
+}
+
+export interface AudioTrack {
+  id: string;
+  label: string;
+  kind: 'voiceover' | 'music' | 'sfx';
+  assetKey: string;
+  startAt: number;
+  volume: number;
+  duration?: number;
 }
 
 export interface AnimationProject {
@@ -38,4 +49,7 @@ export interface AnimationProject {
   createdAt: number;
   assetsReadyOffline: boolean;
   scenes: AnimationScene[];
+  targetDuration?: number;
+  script?: string;
+  audioTracks?: AudioTrack[];
 }
