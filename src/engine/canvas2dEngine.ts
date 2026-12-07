@@ -5,8 +5,9 @@ type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 function roundedRectPath(ctx: Canvas2D, x: number, y: number, width: number, height: number, radius: number): void {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   ctx.beginPath();
-  if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(x, y, width, height, r);
+  const nativeRoundRect = (ctx as any).roundRect;
+  if (typeof nativeRoundRect === 'function') {
+    nativeRoundRect.call(ctx, x, y, width, height, r);
     return;
   }
   // Fallback for older Android WebViews without CanvasRenderingContext2D.roundRect.
@@ -148,7 +149,7 @@ function drawActor(
     ctx.fillStyle = '#fff'; ctx.beginPath();
     ctx.ellipse(-34, -116, 15, blink ? 3 : 21, 0, 0, Math.PI * 2);
     ctx.ellipse(34, -116, 15, blink ? 3 : 21, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = secondary; ctx.beginPath(); ctx.roundRect(-24, -86, 48, actor.talking ? 5 + Math.abs(Math.sin(globalTime * 15)) * 20 : 5, 8); ctx.fill();
+    ctx.fillStyle = secondary; roundedRectPath(ctx, -24, -86, 48, actor.talking ? 5 + Math.abs(Math.sin(globalTime * 15)) * 20 : 5, 8); ctx.fill();
     ctx.strokeStyle = secondary; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(0, -180); ctx.lineTo(0, -218); ctx.stroke();
     ctx.fillStyle = primary; ctx.beginPath(); ctx.arc(0, -226, 14, 0, Math.PI * 2); ctx.fill();
   } else {
@@ -172,10 +173,10 @@ function drawActor(
     ctx.beginPath(); ctx.arc(-112, 40 + walk * .45 - gesture * .35, 15, 0, Math.PI * 2);
     ctx.arc(112, 40 - walk * .45 + gesture * .35, 15, 0, Math.PI * 2); ctx.fill();
     // Torso / jacket
-    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-72, -34, 144, 142, 34); ctx.fill();
+    ctx.fillStyle = primary; roundedRectPath(ctx, -72, -34, 144, 142, 34); ctx.fill();
     ctx.fillStyle = secondary; ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(27, 5); ctx.lineTo(0, 72); ctx.lineTo(-27, 5); ctx.closePath(); ctx.fill();
     // Neck and head
-    ctx.fillStyle = '#f4c7a1'; ctx.beginPath(); ctx.roundRect(-25, -68, 50, 48, 15); ctx.fill();
+    ctx.fillStyle = '#f4c7a1'; roundedRectPath(ctx, -25, -68, 50, 48, 15); ctx.fill();
     ctx.fillStyle = '#f4c7a1'; ctx.beginPath(); ctx.ellipse(0, -126, 82, 91, 0, 0, Math.PI * 2); ctx.fill();
     // Hair silhouette
     ctx.fillStyle = '#263247'; ctx.beginPath(); ctx.moveTo(-82, -130); ctx.quadraticCurveTo(-95, -235, -8, -222); ctx.quadraticCurveTo(75, -240, 84, -145); ctx.quadraticCurveTo(45, -181, 5, -174); ctx.quadraticCurveTo(-35, -158, -82, -130); ctx.fill();
