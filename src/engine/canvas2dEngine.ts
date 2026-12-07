@@ -2,6 +2,24 @@ import { AnimationProject, AnimationScene, KeyframeProp, SceneActor } from '../t
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+const characterImageCache = new Map<string, HTMLImageElement | null>();
+
+export async function preloadProjectAssets(project: AnimationProject): Promise<void> {
+  const urls = Array.from(new Set((project.scenes || []).flatMap(scene =>
+    (scene.actors || []).map(actor => actor?.assetUrl).filter((url): url is string => typeof url === 'string' && url.startsWith('https://'))
+  )));
+  await Promise.all(urls.map(url => {
+    if (characterImageCache.has(url)) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = () => { characterImageCache.set(url, image); resolve(); };
+      image.onerror = () => { characterImageCache.set(url, null); resolve(); };
+      image.src = url;
+    });
+  }));
+}
+
 function roundedRectPath(ctx: Canvas2D, x: number, y: number, width: number, height: number, radius: number): void {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   ctx.beginPath();
@@ -85,6 +103,18 @@ function drawActor(
   const bob = Math.sin(globalTime * 4.2 + state.x * 0.01) * 5;
   const primary = typeof actor.primaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.primaryColor) ? actor.primaryColor : '#38bdf8';
   const secondary = typeof actor.secondaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.secondaryColor) ? actor.secondaryColor : '#f59e0b';
+
+  const characterImage = actor.role === 'character' && actor.assetUrl ? characterImageCache.get(actor.assetUrl) : null;
+  if (characterImage && characterImage.complete && characterImage.naturalWidth > 0) {
+    const targetHeight = 440;
+    const targetWidth = targetHeight * characterImage.naturalWidth / Math.max(1, characterImage.naturalHeight);
+    ctx.shadowColor = 'rgba(0,0,0,.28)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 12;
+    ctx.drawImage(characterImage, -targetWidth / 2, -targetHeight / 2, targetWidth, targetHeight);
+    ctx.restore();
+    return;
+  }
 
   if (actor.role === 'text' || actor.shapeType === 'caption' || actor.shapeType === 'badge') {
     const text = String(actor.label || actor.name || '');
