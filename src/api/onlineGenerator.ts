@@ -74,38 +74,29 @@ async function readJsonResponse(response: Response): Promise<any> {
   return data;
 }
 
-async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number, provider: string): Promise<Response> {
+async function fetchJsonWithTimeout(url: string, options: RequestInit, timeoutMs: number, provider: string): Promise<any> {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(provider + ' tidak merespons dalam ' + Math.round(timeoutMs / 1000) + ' detik. Permintaan dihentikan agar aplikasi tidak terus menunggu.');
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    // Keep timeout active until the complete model response body has streamed.
+    const raw = await response.text();
+    let data: any;
+    try { data = JSON.parse(raw); }
+    catch { throw new Error(provider + ' mengirim respons bukan JSON valid (HTTP ' + response.status + '): ' + raw.slice(0, 260)); }
+    if (!response.ok) {
+      const message = safeText(data?.error?.message || data?.message || raw);
+      throw new Error(provider + ' HTTP ' + response.status + ': ' + message.slice(0, 420));
     }
-    throw error;
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
-}
-
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return data;
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Permintaan AI melewati batas waktu ${Math.round(timeoutMs / 1000)} detik.`);
-    }
+    if (controller.signal.aborted) throw new Error(provider + ' melewati batas ' + Math.round(timeoutMs / 1000) + ' detik. Permintaan dihentikan agar tidak menggantung.');
     throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+  } finally { window.clearTimeout(timeoutId); }
 }
 
 async function requestOpenRouter(apiKey: string, model: string, userInput: string): Promise<string> {
-  const response = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
+  const data = await fetchJsonWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'HTTP-Referer': 'https://eldriktama.github.io/auto-anim-2d-studio/', 'X-Title': 'AutoAnim 2D Studio' },
     body: JSON.stringify({
@@ -114,11 +105,10 @@ async function requestOpenRouter(apiKey: string, model: string, userInput: strin
         { role: 'system', content: 'Keluarkan hanya JSON valid. Jangan gunakan markdown atau code fence.' },
         { role: 'user', content: userInput }
       ],
-      temperature: 0.7,
-      max_tokens: 9000
+      temperature: 0.55,
+      max_tokens: 6000
     })
-  }, 30000, 'OpenRouter');
-  const data = await readJsonResponse(response);
+  }, 20000, 'OpenRouter');
   const text = extractOutputText(data, 'openrouter');
   if (!text) throw new Error('OpenRouter mengembalikan respons kosong.');
   return text;
@@ -126,15 +116,14 @@ async function requestOpenRouter(apiKey: string, model: string, userInput: strin
 
 async function requestGemini(apiKey: string, userInput: string): Promise<string> {
   const model = 'gemini-2.5-flash';
-  const response = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const data = await fetchJsonWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: userInput }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 9000 }
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 6000 }
     })
-  }, 35000, 'Gemini');
-  const data = await readJsonResponse(response);
+  }, 22000, 'Gemini');
   const text = extractOutputText(data, 'gemini');
   if (!text) throw new Error('Gemini mengembalikan respons kosong.');
   return text;
