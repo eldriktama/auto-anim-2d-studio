@@ -12,9 +12,10 @@ export async function preloadProjectAssets(project: AnimationProject): Promise<v
     if (characterImageCache.has(url)) return Promise.resolve();
     return new Promise<void>(resolve => {
       const image = new Image();
+      const timeout = window.setTimeout(() => { characterImageCache.set(url, null); resolve(); }, 8000);
       image.crossOrigin = 'anonymous';
-      image.onload = () => { characterImageCache.set(url, image); resolve(); };
-      image.onerror = () => { characterImageCache.set(url, null); resolve(); };
+      image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(url, image); resolve(); };
+      image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(url, null); resolve(); };
       image.src = url;
     });
   }));
