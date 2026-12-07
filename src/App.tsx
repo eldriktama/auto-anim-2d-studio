@@ -128,7 +128,7 @@ export default function App() {
 
   const handleGenerate = async (sourceScript?: string) => {
     setErrorMsg(null); setNotice(null); setOutputVideoUrl(null); setIsPlaying(false);
-    if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan OpenRouter.'); return; }
+    if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard AI. Sambungkan internet lalu coba lagi.'); return; }
     if (!safeText(apiKey) && !safeText(geminiApiKey)) { setErrorMsg('Masukkan minimal satu API key: OpenRouter utama atau Gemini cadangan.'); setShowApiConfig(true); return; }
     try {
       setIsGeneratingOnline(true); setOnlineProgress(4);
@@ -138,11 +138,10 @@ export default function App() {
       const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, geminiApiKey, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
       setActiveTab('storyboard');
-      setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
+      setCurrentTime(0); setNotice('Storyboard selesai. Periksa visual dan naskah, lalu lanjutkan ke tahap Audio jika sudah siap.');
     } catch (e: any) {
       const message = safeText(e?.message) || 'Gagal membuat storyboard.';
-      const stack = typeof e?.stack === 'string' ? e.stack.split('\n').slice(1, 4).join(' | ') : '';
-      setErrorMsg(stack ? `${message} — Detail: ${stack}` : message);
+      setErrorMsg(message);
     }
     finally { setIsGeneratingOnline(false); }
   };
