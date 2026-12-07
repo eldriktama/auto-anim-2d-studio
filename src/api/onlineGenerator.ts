@@ -109,48 +109,79 @@ async function requestGemini(apiKey: string, userInput: string): Promise<string>
   return text;
 }
 
-function normalizeScenes(rawScenes: any[], duration: number, width: number, height: number): AnimationScene[] {
-  if (!Array.isArray(rawScenes) || rawScenes.length < 2) throw new Error('Storyboard minimal harus memiliki 2 adegan.');
-  const source = rawScenes.slice(0, Math.max(4, Math.min(40, Math.ceil(duration / 3))));
-  const rawDurations = source.map((s) => Math.max(1, Number(s.duration) || duration / source.length));
-  const total = rawDurations.reduce((a, b) => a + b, 0);
+function normalizeScenes(rawScenes: unknown, duration: number, width: number, height: number): AnimationScene[] {
+  if (!Array.isArray(rawScenes)) throw new Error('Format storyboard tidak valid: properti scenes harus berupa array.');
+  const validScenes = rawScenes.filter((scene) => scene && typeof scene === 'object' && !Array.isArray(scene));
+  if (validScenes.length < 2) throw new Error('Storyboard minimal harus memiliki 2 adegan yang valid.');
+
+  const source = validScenes.slice(0, Math.max(4, Math.min(40, Math.ceil(duration / 3))));
+  const rawDurations = source.map((scene: any) => {
+    const value = Number(scene.duration);
+    return Number.isFinite(value) && value > 0 ? value : duration / source.length;
+  });
+  const total = rawDurations.reduce((sum: number, value: number) => sum + value, 0);
+  if (!Number.isFinite(total) || total <= 0) throw new Error('Durasi adegan dari AI tidak valid.');
+
   let elapsed = 0;
-  return source.map((s, i) => {
-    const sceneDuration = i === source.length - 1 ? duration - elapsed : duration * rawDurations[i] / total;
+  return source.map((scene: any, i: number) => {
+    const sceneDuration = i === source.length - 1 ? Math.max(0.1, duration - elapsed) : duration * rawDurations[i] / total;
     elapsed += sceneDuration;
-    const bg = Array.isArray(s.bgGradient) && s.bgGradient.length >= 2 ? s.bgGradient : ['#101827', '#263653'];
-    const zoom = Array.isArray(s.cameraZoom) && s.cameraZoom.length >= 2 ? s.cameraZoom : [1, 1.08];
-    const actors: SceneActor[] = Array.isArray(s.actors) ? s.actors.map((a: any, ai: number) => {
-      const frames = Array.isArray(a.keyframes) && a.keyframes.length ? a.keyframes : [
+    const bg = Array.isArray(scene.bgGradient) && scene.bgGradient.length >= 2 ? scene.bgGradient : ['#101827', '#263653'];
+    const zoom = Array.isArray(scene.cameraZoom) && scene.cameraZoom.length >= 2 ? scene.cameraZoom : [1, 1.08];
+    const rawActors = Array.isArray(scene.actors) ? scene.actors : [];
+    const actors: SceneActor[] = rawActors.filter((actor: unknown) => actor && typeof actor === 'object' && !Array.isArray(actor)).map((actor: any, ai: number) => {
+      const rawFrames = Array.isArray(actor.keyframes) ? actor.keyframes : [];
+      const frames = rawFrames.filter((frame: unknown) => frame && typeof frame === 'object' && !Array.isArray(frame));
+      const safeFrames = frames.length ? frames : [
         { time: 0, x: width * (0.35 + (ai % 3) * 0.15), y: height * 0.55, scale: 1, rotation: 0, opacity: 1 },
         { time: sceneDuration, x: width * (0.45 + (ai % 2) * 0.1), y: height * 0.52, scale: 1.08, rotation: 0, opacity: 1 }
       ];
+      const role = safeText(actor.role);
+      const shapeType = safeText(actor.shapeType);
+      const primaryColor = safeText(actor.primaryColor);
+      const secondaryColor = safeText(actor.secondaryColor);
       return {
-        id: String(a.id || `scene_${i + 1}_actor_${ai + 1}`), name: String(a.name || `Elemen ${ai + 1}`),
-        role: ['character', 'prop', 'text'].includes(a.role) ? a.role : 'character',
-        shapeType: ['robot', 'hero', 'orb', 'badge', 'caption'].includes(a.shapeType) ? a.shapeType : 'hero',
-        primaryColor: /^#[0-9a-f]{6}$/i.test(a.primaryColor || '') ? a.primaryColor : '#38bdf8',
-        secondaryColor: /^#[0-9a-f]{6}$/i.test(a.secondaryColor || '') ? a.secondaryColor : '#f59e0b',
-        label: typeof a.label === 'string' ? a.label.slice(0, 90) : undefined,
-        talking: Boolean(a.talking),
-        keyframes: frames.map((f: any) => ({
-          time: Math.max(0, Math.min(sceneDuration, Number(f.time) || 0)),
-          x: Number.isFinite(Number(f.x)) ? Number(f.x) : width / 2,
-          y: Number.isFinite(Number(f.y)) ? Number(f.y) : height / 2,
-          scale: Math.max(0.05, Math.min(5, Number(f.scale) || 1)),
-          rotation: Number(f.rotation) || 0,
-          opacity: Math.max(0, Math.min(1, Number(f.opacity ?? 1)))
-        })).sort((x: any, y: any) => x.time - y.time)
+        id: safeText(actor.id) || `scene_${i + 1}_actor_${ai + 1}`,
+        name: safeText(actor.name) || `Elemen ${ai + 1}`,
+        role: ['character', 'prop', 'text'].includes(role) ? role as SceneActor['role'] : 'character',
+        shapeType: ['robot', 'hero', 'orb', 'badge', 'caption'].includes(shapeType) ? shapeType as SceneActor['shapeType'] : 'hero',
+        primaryColor: /^#[0-9a-f]{6}$/i.test(primaryColor) ? primaryColor : '#38bdf8',
+        secondaryColor: /^#[0-9a-f]{6}$/i.test(secondaryColor) ? secondaryColor : '#f59e0b',
+        label: typeof actor.label === 'string' ? actor.label.slice(0, 90) : undefined,
+        talking: Boolean(actor.talking),
+        keyframes: safeFrames.map((frame: any) => {
+          const time = Number(frame.time);
+          const x = Number(frame.x);
+          const y = Number(frame.y);
+          const scale = Number(frame.scale);
+          const rotation = Number(frame.rotation);
+          const opacity = Number(frame.opacity);
+          return {
+            time: Math.max(0, Math.min(sceneDuration, Number.isFinite(time) ? time : 0)),
+            x: Number.isFinite(x) ? x : width / 2,
+            y: Number.isFinite(y) ? y : height / 2,
+            scale: Math.max(0.05, Math.min(5, Number.isFinite(scale) && scale !== 0 ? scale : 1)),
+            rotation: Number.isFinite(rotation) ? rotation : 0,
+            opacity: Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1))
+          };
+        }).sort((a: any, b: any) => a.time - b.time)
       };
-    }) : [];
-    if (!actors.length) throw new Error(`Adegan ${i + 1} tidak memiliki elemen visual.`);
+    });
+    if (!actors.length) throw new Error(`Adegan ${i + 1} tidak memiliki elemen visual yang valid. Coba buat ulang storyboard.`);
+
+    const soundCues = Array.isArray(scene.soundCues)
+      ? scene.soundCues.filter((cue: unknown) => typeof cue === 'string').map((cue: string) => cue.slice(0, 100))
+      : [];
     return {
-      id: String(s.id || `scene_${i + 1}`), title: String(s.title || `Adegan ${i + 1}`),
-      duration: sceneDuration, bgGradient: [String(bg[0]), String(bg[1])],
+      id: safeText(scene.id) || `scene_${i + 1}`,
+      title: safeText(scene.title) || `Adegan ${i + 1}`,
+      duration: sceneDuration,
+      bgGradient: [safeText(bg[0]) || '#101827', safeText(bg[1]) || '#263653'],
       cameraZoom: [Number(zoom[0]) || 1, Number(zoom[1]) || 1.08],
-      narration: String(s.narration || '').trim(),
-      visualDescription: String(s.visualDescription || s.visual || '').trim(),
-      soundCues: Array.isArray(s.soundCues) ? s.soundCues.map(String) : [], actors
+      narration: safeText(scene.narration),
+      visualDescription: safeText(scene.visualDescription) || safeText(scene.visual),
+      soundCues,
+      actors
     };
   });
 }
@@ -238,6 +269,8 @@ export async function generateOnlineAnimationPackage(params: {
         normalizeScenes(primaryParsed?.scenes, duration, width, height);
       } catch (error) {
         primaryError = error instanceof Error ? error.message : String(error);
+        // Clear even a non-empty but invalid response so the Gemini fallback is actually attempted.
+        rawText = '';
         if (!geminiApiKey) throw new Error(`OpenRouter gagal: ${primaryError}. Tambahkan Gemini API key agar cadangan otomatis dapat digunakan.`);
       }
     }
