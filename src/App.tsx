@@ -120,7 +120,7 @@ export default function App() {
   const handleGenerate = async (sourceScript?: string) => {
     setErrorMsg(null); setNotice(null); setOutputVideoUrl(null); setIsPlaying(false);
     if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan OpenRouter.'); return; }
-    if (!safeText(apiKey)) { setErrorMsg('Masukkan API Key OpenRouter terlebih dahulu.'); setShowApiConfig(true); return; }
+    if (!safeText(apiKey) && !safeText(geminiApiKey)) { setErrorMsg('Masukkan minimal satu API key: OpenRouter utama atau Gemini cadangan.'); setShowApiConfig(true); return; }
     try {
       setIsGeneratingOnline(true); setOnlineProgress(4);
       localStorage.setItem('autoanim_openrouter_api_key', safeText(apiKey));
