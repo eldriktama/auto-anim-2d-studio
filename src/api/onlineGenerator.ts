@@ -1,6 +1,6 @@
 import { AnimationProject, AnimationScene, SceneActor, AudioTrack } from '../types/animation';
 import { CachedAsset } from '../store/offlineDb';
-import { getKenneyCharacterAssetUrl } from '../assets/kenneyAssets';
+import { CharacterGender, getKenneyCharacterAssetUrls } from '../assets/kenneyAssets';
 
 const DEFAULT_MODEL = 'openrouter/free';
 
@@ -143,6 +143,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
   if (!Number.isFinite(total) || total <= 0) throw new Error('Durasi adegan dari AI tidak valid.');
 
   let elapsed = 0;
+  const characterGenderByName = new Map<string, CharacterGender>();
   return source.map((scene: any, i: number) => {
     const sceneDuration = i === source.length - 1 ? Math.max(0.1, duration - elapsed) : duration * rawDurations[i] / total;
     elapsed += sceneDuration;
@@ -223,7 +224,17 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
         label: typeof actor.label === 'string' ? actor.label.slice(0, 90) : undefined,
         talking: Boolean(actor.talking),
         expression: ['neutral', 'happy', 'sad', 'surprised', 'angry', 'thinking'].includes(expression) ? expression as SceneActor['expression'] : 'neutral',
-        assetUrl: getKenneyCharacterAssetUrl(scene, actor, i),
+        assetFrames: (() => {
+          const characterName = safeText(actor.name) || 'main-character';
+          let gender = characterGenderByName.get(characterName);
+          if (!gender) {
+            const identity = [actor.name, actor.label, scene.visualDescription].map(safeText).join(' ');
+            gender = /perempuan|wanita|cewek|ibu|gadis|female|woman|girl/i.test(identity) ? 'female' : 'male';
+            characterGenderByName.set(characterName, gender);
+          }
+          return getKenneyCharacterAssetUrls(scene, actor, i, gender);
+        })(),
+        assetFps: 10,
         keyframes: normalizedFrames
       };
     });
@@ -361,27 +372,32 @@ export async function generateOnlineAnimationPackage(params: {
 
   const fullScript = scenes.map((scene) => scene.narration).filter(Boolean).join('\n\n');
   if (!safeText(fullScript)) throw new Error('Storyboard tidak menghasilkan naskah narasi.');
-  onProgress('Menyimpan proyek dan naskah...', 95);
+  onProgress('Menyiapkan naskah dan aset proyek...', 78);
   const assets: CachedAsset[] = [];
   const characterAssets = new Map<string, string>();
   const characterJobs: Array<{ url: string; key: string }> = [];
   for (const scene of scenes) {
     for (const actor of scene.actors) {
-      if (!actor.assetUrl) continue;
-      let key = characterAssets.get(actor.assetUrl);
-      if (!key) {
-        key = `${projectId}_character_${characterAssets.size + 1}`;
-        characterAssets.set(actor.assetUrl, key);
-        characterJobs.push({ url: actor.assetUrl, key });
-      }
-      actor.assetKey = key;
+      const frames = Array.isArray(actor.assetFrames) && actor.assetFrames.length
+        ? actor.assetFrames : (actor.assetUrl ? [actor.assetUrl] : []);
+      if (!frames.length) continue;
+      actor.assetFrameKeys = frames.map(url => {
+        let key = characterAssets.get(url);
+        if (!key) {
+          key = projectId + '_character_' + (characterAssets.size + 1);
+          characterAssets.set(url, key);
+          characterJobs.push({ url, key });
+        }
+        return key;
+      });
+      actor.assetKey = actor.assetFrameKeys[0];
     }
   }
   if (characterJobs.length) {
-    onProgress('Mengunduh dan menyimpan aset karakter untuk pemakaian offline...', 88);
+    onProgress('Menyiapkan paket pose karakter...', 82);
     const imageAssets = await Promise.all(characterJobs.map(async job => {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 6500);
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
       try {
         const response = await fetch(job.url, { signal: controller.signal, mode: 'cors' });
         if (!response.ok) return null;
@@ -406,6 +422,7 @@ export async function generateOnlineAnimationPackage(params: {
     audioTracks.push({ id: key, label: `${cue} — ${scene.title}`, kind: 'sfx', assetKey: key, startAt: sceneStart + Math.min(0.25, scene.duration * 0.1), volume: 0.38, duration: 0.42 });
     sceneStart += scene.duration;
   });
+  onProgress('Menyimpan proyek dan naskah...', 95);
   const project: AnimationProject = {
     id: projectId, title, aspectRatio, fps: 30, createdAt: Date.now(), assetsReadyOffline: true,
     scenes, targetDuration: duration, script: fullScript, audioTracks
