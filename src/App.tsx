@@ -117,8 +117,8 @@ export default function App() {
 
   const handleGenerate = async (sourceScript?: string) => {
     setErrorMsg(null); setNotice(null); setOutputVideoUrl(null); setIsPlaying(false);
-    if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan Gemini.'); return; }
-    if (!apiKey.trim()) { setErrorMsg('Masukkan Gemini API Key terlebih dahulu. Generator lokal bukan AI Gemini dan hanya untuk demo.'); setShowApiConfig(true); return; }
+    if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan OpenRouter.'); return; }
+    if (!apiKey.trim()) { setErrorMsg('Masukkan API Key OpenRouter terlebih dahulu.'); setShowApiConfig(true); return; }
     try {
       setIsGeneratingOnline(true); setOnlineProgress(4);
       localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim());
@@ -212,7 +212,7 @@ export default function App() {
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
     <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
-      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">Gemini AI • Script • Audio Timeline • MP4</p></div></div>
+      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">OpenRouter AI • Script • Audio Timeline • MP4</p></div></div>
       <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border ${isOnline ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'}`}>{isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
     </header>
     <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
@@ -220,12 +220,12 @@ export default function App() {
       {notice && <div className="bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-xl text-xs">{notice}</div>}
 
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
-        <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & Gemini AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
+        <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
         {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
           <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
           <label className="text-xs text-slate-400">Model OpenRouter</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
           <p className="text-[10px] text-amber-300">Key disimpan di browser pada perangkat ini. Jangan bagikan API key. Karena aplikasi berjalan di browser, pemilik perangkat dapat mengakses key tersebut.</p>
-          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', model.trim()); setNotice('Pengaturan Gemini disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
+          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', model.trim()); setNotice('Pengaturan OpenRouter disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
         </div>}
         <div><label className="block text-xs text-slate-400 mb-1.5">Ide / topik animasi</label><textarea rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm" placeholder="Jelaskan topik, tujuan, gaya visual, audiens, dan pesan utama..."/></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -247,7 +247,7 @@ export default function App() {
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <button onClick={() => setExpandedScript(v => !v)} className="w-full flex justify-between items-center"><h2 className="font-semibold text-sm">3. Full Script / Subtitle (bisa diedit & disalin)</h2><FileText className="w-4 h-4"/></button>
           {expandedScript && <>
-            <p className="text-xs text-slate-400">Naskah tersusun mengikuti urutan adegan dan durasi. CTA follow dan komentar dibuat kontekstual oleh Gemini di bagian penutup.</p>
+            <p className="text-xs text-slate-400">Naskah tersusun mengikuti urutan adegan dan durasi. CTA follow dan komentar dibuat kontekstual oleh AI di bagian penutup.</p>
             <textarea value={project.script ?? fullScript} onChange={e => setProject({ ...project, script: e.target.value })} onBlur={e => updateWholeScript(e.target.value)} rows={10} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm leading-relaxed"/>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2"><button onClick={() => copyText(project.script || fullScript)} className="bg-indigo-600 rounded-lg p-2.5 text-xs flex justify-center gap-1"><Copy className="w-3.5 h-3.5"/> Salin full script</button><button onClick={() => downloadText('autoanim-script.txt', project.script || fullScript)} className="bg-slate-800 rounded-lg p-2.5 text-xs">Unduh TXT</button><button onClick={() => downloadText('autoanim-subtitle.srt', makeSrt(), 'text/srt')} className="bg-slate-800 rounded-lg p-2.5 text-xs">Unduh SRT</button><label className="bg-slate-800 rounded-lg p-2.5 text-xs text-center cursor-pointer">Import TXT<input type="file" accept=".txt,text/plain" className="hidden" onChange={async e => { const f=e.target.files?.[0]; if(f){ const text=await f.text(); setProject(p=>p?{...p,script:text}:p); await updateWholeScript(text); setNotice('Naskah TXT diimpor.'); } e.currentTarget.value=''; }}/></label></div>
             <button onClick={() => handleGenerate(project.script || fullScript)} disabled={isGeneratingOnline || !isOnline} className="w-full bg-violet-700 hover:bg-violet-600 disabled:opacity-40 rounded-lg p-2.5 text-xs font-semibold">Regenerate Storyboard dari Script Ini</button>
