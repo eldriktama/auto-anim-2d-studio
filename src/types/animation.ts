@@ -19,6 +19,9 @@ export interface SceneActor {
   expression?: 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'thinking';
   assetUrl?: string;
   assetKey?: string;
+  assetFrames?: string[];
+  assetFrameKeys?: string[];
+  assetFps?: number;
   keyframes: KeyframeProp[];
 }
 
