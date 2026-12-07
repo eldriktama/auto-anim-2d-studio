@@ -88,6 +88,7 @@ export default function App() {
       const delta = Math.min(0.1, (now - last) / 1000);
       last = now;
       elapsed += delta;
+      currentTimeRef.current = elapsed;
       if (elapsed >= total) {
         currentTimeRef.current = 0;
         setCurrentTime(0);
@@ -101,7 +102,6 @@ export default function App() {
       }
       // The slider/time label only needs a lightweight 10 fps state refresh.
       if (now - lastUiUpdate >= 100) {
-        currentTimeRef.current = elapsed;
         setCurrentTime(elapsed);
         lastUiUpdate = now;
       }
