@@ -24,10 +24,10 @@ export async function preloadProjectAssets(project: AnimationProject): Promise<v
     if (!sourceUrl) { characterImageCache.set(cacheKey, null); return; }
     await new Promise<void>(resolve => {
       const image = new Image();
-      const timeout = window.setTimeout(() => { characterImageCache.set(cacheKey, null); resolve(); }, 5000);
+      const timeout = window.setTimeout(() => { characterImageCache.set(cacheKey, null); if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl); resolve(); }, 5000);
       image.crossOrigin = 'anonymous';
-      image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, image); resolve(); };
-      image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, null); resolve(); };
+      image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, image); if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl); resolve(); };
+      image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, null); if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl); resolve(); };
       image.src = sourceUrl;
     });
   }));
