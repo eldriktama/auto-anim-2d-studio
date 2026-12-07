@@ -3,6 +3,11 @@ import { CachedAsset } from '../store/offlineDb';
 
 const DEFAULT_MODEL = 'openrouter/free';
 
+// Never call .trim() on values received from browser storage or remote AI payloads.
+function safeText(value: unknown): string {
+  return value == null ? '' : String(value).trim();
+}
+
 
 function createSfxWav(cue: string, durationSec = 0.42): Blob {
   const sampleRate = 22050;
@@ -38,7 +43,7 @@ function createSfxWav(cue: string, durationSec = 0.42): Blob {
 }
 
 function safeJson(text: string): any {
-  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const cleaned = String(text ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('AI tidak mengembalikan objek JSON. Coba ulangi dengan prompt yang lebih spesifik.');
@@ -150,33 +155,39 @@ export async function generateOnlineAnimationPackage(params: {
   sourceScript?: string;
   onProgress: (step: string, pct: number) => void;
 }): Promise<{ project: AnimationProject; assets: CachedAsset[] }> {
-  const { prompt, aspectRatio, apiKey, model = DEFAULT_MODEL, duration, sourceScript, onProgress } = params;
+  const promptText = safeText(params.prompt);
+  const aspectRatio = params.aspectRatio;
+  const apiKeyText = safeText(params.apiKey);
+  const modelText = safeText(params.model) || DEFAULT_MODEL;
+  const duration = params.duration;
+  const sourceScriptText = safeText(params.sourceScript);
+  const onProgress = params.onProgress;
   if (!navigator.onLine) throw new Error('Internet diperlukan untuk menghubungi OpenRouter dan menyusun storyboard.');
-  if (!prompt.trim()) throw new Error('Masukkan ide cerita terlebih dahulu.');
+  if (!promptText) throw new Error('Masukkan ide cerita terlebih dahulu.');
   if (!Number.isFinite(duration) || duration < 5 || duration > 300) throw new Error('Durasi harus antara 5 sampai 300 detik.');
   const portrait = aspectRatio === '9:16';
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
   const projectId = `proj_${Date.now()}`;
   let scenes: AnimationScene[];
-  let title = prompt.trim();
+  let title = promptText;
 
-  if (apiKey?.trim()) {
+  if (apiKeyText) {
     onProgress('Mengirim brief ke OpenRouter Free Models...', 18);
     const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah profesional. Buat storyboard siap produksi untuk video berdurasi tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 7))} sampai ${Math.min(40, Math.ceil(duration / 3))} adegan sesuai ritme, bukan adegan kosong. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration harus berupa naskah VO bahasa Indonesia yang enak dibacakan, informatif, tidak bertele-tele, berkesinambungan dari awal sampai akhir. Adegan pertama wajib hook kuat dalam 0-3 detik, buka curiosity gap dan jangan membocorkan jawaban. Susun retensi: hook, konteks, pertanyaan/konflik, detail atau fakta mengejutkan, eskalasi, payoff, penutup. Adegan terakhir WAJIB mengajak follow dan komentar secara kreatif, alami, spesifik terhadap topik; jangan gunakan CTA generik yang sama untuk semua topik. Jangan mengarang fakta spesifik bila topiknya faktual; tandai ketidakpastian. visualDescription harus menjelaskan aksi karakter, ekspresi, komposisi, gerakan kamera, transisi, dan elemen visual 2D yang bervariasi. soundCues berisi cue SFX singkat seperti whoosh,pop,impact,click,footsteps,riser. actors minimal 2 elemen per scene, termasuk karakter dan teks/prop. Bentuk actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif terhadap awal scene dan berada dalam durasi scene; x/y dalam koordinat kanvas. Pastikan variasi gerak nyata, tidak hanya karakter diam. Gunakan warna valid #RRGGBB. Durasi semua scene harus berjumlah ${duration} detik.`;
-    const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${prompt.trim()}${sourceScript?.trim() ? `\n\nNASKAH SUMBER YANG WAJIB MENJADI DASAR VISUAL DAN NARASI (jaga isi dan urutan inti; boleh rapikan agar pas durasi, jangan menghilangkan CTA):\n${sourceScript.trim()}` : ''}`;
+    const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER YANG WAJIB MENJADI DASAR VISUAL DAN NARASI (jaga isi dan urutan inti; boleh rapikan agar pas durasi, jangan menghilangkan CTA):\n${sourceScriptText}` : ''}`;
     // OpenRouter provides one OpenAI-compatible endpoint and routes the free model
     // alias to an available free model that supports the requested JSON response format.
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey.trim()}`,
+        'Authorization': `Bearer ${apiKeyText}`,
         'HTTP-Referer': 'https://eldriktama.github.io/auto-anim-2d-studio/',
         'X-Title': 'AutoAnim 2D Studio'
       },
       body: JSON.stringify({
-        model: model.trim() || DEFAULT_MODEL,
+        model: modelText,
         messages: [
           { role: 'system', content: 'Keluarkan hanya JSON valid sesuai instruksi pengguna. Jangan gunakan markdown atau code fence.' },
           { role: 'user', content: userInput }
@@ -206,16 +217,16 @@ export async function generateOnlineAnimationPackage(params: {
     const hasFollow = /follow|ikuti|ikuti akun|ikuti kanal/i.test(lastScene.narration);
     const hasComment = /komentar|komen|tulis|ceritakan|pendapat/i.test(lastScene.narration);
     if (!hasFollow || !hasComment) {
-      lastScene.narration = `${lastScene.narration.trim()}\n\nKalau kamu punya sudut pandang tentang ${prompt.trim()}, ceritakan di kolom komentar. Ikuti akun ini juga, karena pembahasan berikutnya akan membuka sisi lain dari topik ini.`.trim();
+      lastScene.narration = `${safeText(lastScene.narration)}\n\nKalau kamu punya sudut pandang tentang ${promptText}, ceritakan di kolom komentar. Ikuti akun ini juga, karena pembahasan berikutnya akan membuka sisi lain dari topik ini.`.trim();
     }
   } else {
     onProgress('Mode lokal aktif — ini bukan hasil generasi AI.', 30);
     await new Promise((resolve) => setTimeout(resolve, 250));
-    scenes = makeLocalFallback(prompt.trim(), duration, width, height);
+    scenes = makeLocalFallback(promptText, duration, width, height);
   }
 
   const fullScript = scenes.map((scene) => scene.narration).filter(Boolean).join('\n\n');
-  if (!fullScript.trim()) throw new Error('Storyboard tidak menghasilkan naskah narasi.');
+  if (!safeText(fullScript)) throw new Error('Storyboard tidak menghasilkan naskah narasi.');
   onProgress('Menyimpan proyek dan naskah...', 95);
   const assets: CachedAsset[] = [];
   const audioTracks: AudioTrack[] = [];
