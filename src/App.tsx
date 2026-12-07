@@ -59,7 +59,7 @@ export default function App() {
     const ctx = canvasRef.current.getContext('2d');
     if (ctx) {
       const portrait = project.aspectRatio === '9:16';
-      renderFrameAtTime(ctx, project, currentTime, portrait ? 1080 : 1920, portrait ? 1920 : 1080);
+      renderFrameAtTime(ctx, project, currentTime, portrait ? 540 : 960, portrait ? 960 : 540);
     }
   }, [project, currentTime]);
 
@@ -246,7 +246,7 @@ export default function App() {
       {project && <>
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between"><h2 className="font-semibold text-sm">2. Storyboard & Preview</h2><span className="text-xs text-slate-400">{project.scenes.length} scene • {totalDuration.toFixed(1)}s</span></div>
-          <div className="bg-black rounded-xl border border-slate-800 overflow-hidden flex justify-center"><canvas ref={canvasRef} width={portrait ? 1080 : 1920} height={portrait ? 1920 : 1080} className={portrait ? 'max-h-[440px] aspect-[9/16] object-contain' : 'w-full aspect-video object-contain'}/></div>
+          <div className="bg-black rounded-xl border border-slate-800 overflow-hidden flex justify-center"><canvas ref={canvasRef} width={portrait ? 540 : 960} height={portrait ? 960 : 540} className={portrait ? 'max-h-[440px] aspect-[9/16] object-contain' : 'w-full aspect-video object-contain'}/></div>
           <div className="flex items-center gap-3"><button onClick={() => setIsPlaying(v => !v)} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
           <div className="space-y-2">{project.scenes.map((s,i) => <div key={s.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3"><div className="flex justify-between gap-2"><b className="text-xs">{i+1}. {s.title}</b><span className="text-[10px] text-slate-500">{s.duration.toFixed(1)}s</span></div><p className="text-xs text-slate-400 mt-1">{s.visualDescription}</p><p className="text-[11px] text-indigo-200 mt-2">SFX cue: {(s.soundCues || []).join(', ') || '—'}</p></div>)}</div>
         </section>
