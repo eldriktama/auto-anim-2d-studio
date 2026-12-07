@@ -129,7 +129,7 @@ export default function App() {
       setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
     } catch (e: any) {
       const message = safeText(e?.message) || 'Gagal membuat storyboard.';
-      const stack = typeof e?.stack === 'string' ? e.stack.split('\\n').slice(1, 4).join(' | ') : '';
+      const stack = typeof e?.stack === 'string' ? e.stack.split('\n').slice(1, 4).join(' | ') : '';
       setErrorMsg(stack ? `${message} — Detail: ${stack}` : message);
     }
     finally { setIsGeneratingOnline(false); }
