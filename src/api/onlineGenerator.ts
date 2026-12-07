@@ -62,17 +62,6 @@ function extractOutputText(data: any, provider: 'openrouter' | 'gemini'): string
   return '';
 }
 
-async function readJsonResponse(response: Response): Promise<any> {
-  const raw = await response.text();
-  let data: any;
-  try { data = JSON.parse(raw); }
-  catch { throw new Error(`Respons server bukan JSON valid (HTTP ${response.status}): ${raw.slice(0, 400)}`); }
-  if (!response.ok) {
-    const message = safeText(data?.error?.message || data?.message || raw);
-    throw new Error(`HTTP ${response.status}: ${message.slice(0, 600)}`);
-  }
-  return data;
-}
 
 async function fetchJsonWithTimeout(url: string, options: RequestInit, timeoutMs: number, provider: string): Promise<any> {
   const controller = new AbortController();
@@ -134,7 +123,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
   const validScenes = rawScenes.filter((scene) => scene && typeof scene === 'object' && !Array.isArray(scene));
   if (validScenes.length < 2) throw new Error('Storyboard minimal harus memiliki 2 adegan yang valid.');
 
-  const source = validScenes.slice(0, Math.max(4, Math.min(18, Math.ceil(duration / 6))));
+  const source = validScenes.slice(0, Math.min(10, Math.max(4, Math.ceil(duration / 10))));
   const rawDurations = source.map((scene: any) => {
     const value = Number(scene.duration);
     return Number.isFinite(value) && value > 0 ? value : duration / source.length;
@@ -327,7 +316,8 @@ export async function generateOnlineAnimationPackage(params: {
   let title = promptText;
 
   if (apiKeyText || geminiApiKey) {
-    const systemBrief = `Anda adalah sutradara film animasi 2D profesional, storyboard artist, character designer, dan penulis naskah retensi video pendek. Buat video animasi 2D yang terasa seperti kartun editorial berkualitas, bukan slide presentasi berisi kotak dan teks. Durasi total tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 10))} sampai ${Math.min(12, Math.ceil(duration / 7))} adegan dengan tempo visual bervariasi. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia natural, enak diucapkan, kalimat pendek, tidak mengulang ide, dan berkesinambungan. Struktur cerita: hook visual + verbal dalam 0-3 detik, curiosity gap, konteks ringkas, konflik/pertanyaan, eskalasi, fakta/kejutan, payoff memuaskan, CTA penutup yang kreatif dan spesifik topik untuk follow serta komentar. Jangan mengarang fakta; jika topik faktual, gunakan hanya fakta yang diberikan pengguna atau fakta umum yang sangat mapan dan beri bahasa hati-hati untuk hal yang tidak pasti. visualDescription harus menjelaskan blocking, aksi karakter, ekspresi, arah pandang, properti, komposisi foreground/background, gerak kamera dan transisi; jangan hanya menyebut suasana. Variasikan framing close-up, medium, wide, sudut rendah/tinggi, dan arah gerak antarscene. actors wajib tepat 2 elemen visual berbeda per scene: satu karakter utama yang konsisten identitas/warna/desainnya di semua scene dan minimal satu properti atau karakter pendukung yang spesifik terhadap topik; elemen teks opsional hanya bila membantu. Hindari posisi semua aktor selalu di tengah; susun kiri/kanan/depan/belakang dengan kedalaman dan skala berbeda. Karakter utama harus role:"character",shapeType:"hero" untuk figur kartun manusia ekspresif atau "robot" hanya bila topiknya memang robot. Gunakan role:"prop" untuk benda spesifik yang berinteraksi dengan karakter dan role:"text" hanya untuk judul singkat 2-6 kata, bukan subtitle narasi panjang. Setiap karakter bergerak nyata dengan tepat 3 keyframes yang berbeda: anticipation, aksi utama, dan settle/follow-through; jangan hanya zoom pelan. Berikan expression berbeda dan sesuai konteks untuk karakter di tiap adegan: happy, sad, surprised, angry, thinking, atau neutral. Ekspresi wajah harus berubah antaradegan mengikuti alur cerita. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,expression:"neutral"|"happy"|"sad"|"surprised"|"angry"|"thinking",keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene dalam detik; x/y sesuai kanvas; warna #RRGGBB. Jaga konsistensi nama, kostum, warna dan proporsi karakter di seluruh scene. Pastikan tiap scene punya siluet dan komposisi yang berbeda. Total durasi semua scene harus tepat ${duration} detik.`;
+    const sceneCount = Math.min(10, Math.max(4, Math.ceil(duration / 10)));
+    const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah video pendek profesional. Buat storyboard yang siap divisualisasikan, bukan presentasi slide. Durasi tepat ${duration} detik; rasio ${aspectRatio}; kanvas ${width}x${height}. Buat tepat ${sceneCount} scene. Keluarkan HANYA satu JSON valid: {\"title\":\"...\",\"scenes\":[...]}. Tiap scene wajib berisi id,title,duration,narration,visualDescription,soundCues,bgGradient [\"#RRGGBB\",\"#RRGGBB\"],cameraZoom [1,1.08],actors. narration bahasa Indonesia alami, ringkas, tidak berulang, sesuai durasi dan mudah dibacakan. Alur: hook kuat pada 0-3 detik, curiosity gap, konteks, konflik/eskalasi, kejutan/fakta, payoff, lalu CTA follow dan komentar yang spesifik pada topik. Jangan mengarang fakta. visualDescription harus konkret: lokasi, aksi yang terlihat, ekspresi, arah pandang, blocking, properti, foreground/background, framing kamera dan transisi. Variasikan close-up, medium, wide, angle dan arah gerak. Setiap scene wajib tepat 2 aktor: satu karakter utama yang sama di SEMUA scene (id \"main_character\", nama dan gender konsisten) serta satu properti/karakter pendukung yang relevan. Jangan buat aktor text/subtitle; subtitle dibuat aplikasi. Karakter utama gunakan role \"character\", shapeType \"hero\" (atau \"robot\" hanya bila memang robot); properti gunakan role \"prop\" dan shapeType \"orb\". Warna harus hex #RRGGBB. Setiap aktor punya 3 keyframes yang benar-benar berbeda: anticipation, action, settle. Keyframe time dalam detik relatif ke scene; x/y dalam piksel pada kanvas; scale 0.6-1.3; rotation -12 sampai 12; opacity 0-1. Atur posisi karakter dan properti tidak saling menumpuk, jangan selalu di tengah. Karakter harus punya ekspresi sesuai adegan. Durasi semua scene harus berjumlah tepat ${duration} detik. Pastikan JSON lengkap, ringkas, tanpa trailing comma.`;
     const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER:\n${sourceScriptText}` : ''}`;
     let rawText = '';
     let primaryError = '';
