@@ -226,15 +226,15 @@ export default function App() {
   const portrait = (project?.aspectRatio || aspectRatio) === '9:16';
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
-    <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
-      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">OpenRouter utama + Gemini cadangan • Script • Audio • MP4</p></div></div>
+    <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 px-4 sm:px-6 py-3 flex items-center justify-between shadow-lg shadow-black/20">
+      <div className="flex items-center gap-2.5"><div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-700 flex items-center justify-center shadow-lg shadow-indigo-950/50"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">OpenRouter utama + Gemini cadangan • Script • Audio • MP4</p></div></div>
       <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border ${isOnline ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'}`}>{isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
     </header>
-    <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {errorMsg && <div className="bg-rose-950/70 border border-rose-700 text-rose-200 px-4 py-3 rounded-xl text-xs flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0"/><span>{errorMsg}</span></div>}
       {notice && <div className="bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-xl text-xs">{notice}</div>}
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+      <section className="lg:col-span-12 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xl shadow-black/10">
         <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
         {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
           <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
@@ -252,14 +252,14 @@ export default function App() {
       </section>
 
       {project && <>
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <div className="flex items-center justify-between"><h2 className="font-semibold text-sm">2. Storyboard & Preview</h2><span className="text-xs text-slate-400">{project.scenes.length} scene • {totalDuration.toFixed(1)}s</span></div>
-          <div className="bg-black rounded-xl border border-slate-800 overflow-hidden flex justify-center"><canvas ref={canvasRef} width={portrait ? 540 : 960} height={portrait ? 960 : 540} className={portrait ? 'max-h-[440px] aspect-[9/16] object-contain' : 'w-full aspect-video object-contain'}/></div>
+          <div className="bg-[#080b14] rounded-2xl border border-slate-700/70 overflow-hidden flex justify-center p-2"><canvas ref={canvasRef} width={portrait ? 540 : 960} height={portrait ? 960 : 540} className={portrait ? 'max-h-[620px] aspect-[9/16] object-contain rounded-xl' : 'w-full aspect-video object-contain rounded-xl'}/></div>
           <div className="flex items-center gap-3"><button onClick={() => setIsPlaying(v => !v)} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
           <div className="space-y-2">{project.scenes.map((s,i) => <div key={s.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3"><div className="flex justify-between gap-2"><b className="text-xs">{i+1}. {s.title}</b><span className="text-[10px] text-slate-500">{s.duration.toFixed(1)}s</span></div><p className="text-xs text-slate-400 mt-1">{s.visualDescription}</p><p className="text-[11px] text-indigo-200 mt-2">SFX cue: {(s.soundCues || []).join(', ') || '—'}</p></div>)}</div>
         </section>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <button onClick={() => setExpandedScript(v => !v)} className="w-full flex justify-between items-center"><h2 className="font-semibold text-sm">3. Full Script / Subtitle (bisa diedit & disalin)</h2><FileText className="w-4 h-4"/></button>
           {expandedScript && <>
             <p className="text-xs text-slate-400">Naskah tersusun mengikuti urutan adegan dan durasi. CTA follow dan komentar dibuat kontekstual oleh AI di bagian penutup.</p>
@@ -270,7 +270,7 @@ export default function App() {
           </>}
         </section>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <h2 className="font-semibold text-sm">4. Audio Studio — Upload & Timeline</h2>
           <p className="text-xs text-slate-400">Buat voice-over dari script memakai perekam atau layanan pilihan Anda, lalu unggah MP3/WAV di sini. Tidak ada TTS otomatis. Audio akan digabung ke MP4 saat ekspor.</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -286,7 +286,7 @@ export default function App() {
           <div className="bg-slate-950 rounded-lg p-3"><div className="flex items-center gap-2 text-xs text-slate-300 mb-2"><Clock3 className="w-4 h-4"/> Timeline ({totalDuration.toFixed(1)} detik)</div><div className="space-y-1">{['voiceover','music','sfx'].map(kind => <div key={kind} className="flex items-center gap-2"><span className="w-16 text-[9px] uppercase text-slate-500">{kind === 'voiceover' ? 'VO' : kind === 'music' ? 'MUSIC' : 'SFX'}</span><div className="relative flex-1 h-5 bg-slate-800 rounded overflow-hidden">{audioTracks.filter(t=>t.kind===kind).map(t=><div key={t.id} className={`absolute top-1 bottom-1 rounded ${kind==='voiceover'?'bg-indigo-500':kind==='music'?'bg-emerald-600':'bg-amber-500'}`} style={{left:`${Math.min(100,t.startAt/Math.max(1,totalDuration)*100)}%`,width:`${Math.max(4,Math.min(100,(t.duration||Math.max(2,totalDuration-t.startAt))/Math.max(1,totalDuration)*100))}%`}}/>)}</div></div>)}</div></div>
         </section>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">5. Export MP4</h2><span className="text-[10px] text-slate-400">H.264 + AAC</span></div>
           <p className="text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-900 rounded-lg p-3">Render dilakukan langsung di perangkat. Koneksi internet boleh tetap aktif; pastikan tab aplikasi tetap terbuka sampai proses selesai. Audio VO, musik, dan SFX akan di-mix ke MP4.</p>
           <p className="text-[10px] text-slate-500">Status penyimpanan lokal: {offlineVerified ? 'READY' : 'Periksa ulang file audio tersimpan'}</p>
