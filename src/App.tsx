@@ -52,7 +52,7 @@ export default function App() {
 
   useEffect(() => {
     db.projects.orderBy('createdAt').reverse().first().then(async saved => {
-      if (saved) { setProject(saved); setOfflineVerified(await verifyProjectOfflineReadiness(saved)); }
+      if (saved) { setProject(saved); setOfflineVerified(await verifyProjectOfflineReadiness(saved)); setActiveTab('storyboard'); }
     }).catch(() => setErrorMsg('Gagal membuka proyek tersimpan dari penyimpanan lokal.'));
   }, []);
 
