@@ -47,104 +47,88 @@ function drawActor(
   ctx.translate(state.x, state.y);
   ctx.rotate((state.rotation * Math.PI) / 180);
   ctx.scale(state.scale, state.scale);
+  const bob = Math.sin(globalTime * 4.2 + state.x * 0.01) * 5;
+  const primary = actor.primaryColor || '#38bdf8';
+  const secondary = actor.secondaryColor || '#f59e0b';
 
-  // Efek melayang halus (idle breathing)
-  const bob = Math.sin(globalTime * 4.5) * 6;
-
-  if (actor.shapeType === 'orb') {
-    const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, 180);
-    grad.addColorStop(0, actor.primaryColor);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, 180, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (actor.shapeType === 'robot' || actor.shapeType === 'hero') {
-    ctx.translate(0, bob);
-
-    // Bayangan lantai
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(0, 165 - bob, 95, 22, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Badan karakter vektor berlapis
-    ctx.fillStyle = actor.primaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-85, -30, 170, 165, 42);
-    ctx.fill();
-
-    // Aksen dada
-    ctx.fillStyle = actor.secondaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-45, 10, 90, 65, 18);
-    ctx.fill();
-
-    // Kepala
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.roundRect(-95, -175, 190, 135, 48);
-    ctx.fill();
-
-    // Visor / Wajah
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(-75, -152, 150, 88, 30);
-    ctx.fill();
-
-    // Mata ekspresif (berkedip otomatis tiap ~3 detik)
-    const isBlinking = Math.sin(globalTime * 2.1) > 0.97;
-    const eyeHeight = isBlinking ? 3 : 22;
-    ctx.fillStyle = actor.primaryColor;
-    ctx.beginPath();
-    ctx.ellipse(-34, -116, 16, eyeHeight, 0, 0, Math.PI * 2);
-    ctx.ellipse(34, -116, 16, eyeHeight, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Mulut Lip-Sync otomatis
-    const mouthOpen = actor.talking
-      ? 4 + Math.abs(Math.sin(globalTime * 16)) * 14
-      : 4;
-    ctx.fillStyle = actor.secondaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-24, -88, 48, mouthOpen, 8);
-    ctx.fill();
-
-    // Antena / Mahkota
-    ctx.strokeStyle = actor.secondaryColor;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(0, -175);
-    ctx.lineTo(0, -215);
-    ctx.stroke();
-
-    ctx.fillStyle = actor.primaryColor;
-    ctx.beginPath();
-    ctx.arc(0, -222, 14, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (actor.shapeType === 'badge' || actor.shapeType === 'caption') {
+  if (actor.role === 'text' || actor.shapeType === 'caption' || actor.shapeType === 'badge') {
     const text = actor.label || actor.name;
-    ctx.font = 'bold 38px system-ui, -apple-system, sans-serif';
+    ctx.font = '800 42px system-ui, -apple-system, sans-serif';
     const metrics = ctx.measureText(text);
-    const padX = 44;
-    const boxW = Math.max(260, metrics.width + padX * 2);
-    const boxH = 84;
-
-    ctx.fillStyle = actor.secondaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 24);
-    ctx.fill();
-
-    ctx.strokeStyle = actor.primaryColor;
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, 2);
+    const boxW = Math.min(820, Math.max(250, metrics.width + 76));
+    const boxH = 96;
+    ctx.shadowColor = 'rgba(0,0,0,.35)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = actor.shapeType === 'badge' ? secondary : 'rgba(9,15,30,.88)';
+    ctx.beginPath(); ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 28); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = primary; ctx.lineWidth = 5; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 2, boxW - 48);
+  } else if (actor.shapeType === 'orb') {
+    const pulse = 1 + Math.sin(globalTime * 2.4) * 0.06;
+    const grad = ctx.createRadialGradient(-28, -35, 8, 0, 0, 190 * pulse);
+    grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.18, primary);
+    grad.addColorStop(0.68, secondary); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(0, 0, 190 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.ellipse(0, 0, 220, 76, -0.35, 0, Math.PI * 2); ctx.stroke();
+  } else if (actor.role === 'prop') {
+    ctx.translate(0, bob);
+    ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 14;
+    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-76, -76, 152, 152, 30); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 7; ctx.stroke();
+    ctx.fillStyle = secondary; ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill();
+    if (actor.label) { ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui'; ctx.textAlign = 'center'; ctx.fillText(actor.label, 0, 112, 220); }
+  } else if (actor.shapeType === 'robot') {
+    ctx.translate(0, bob);
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(0, 174, 100, 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 13; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-62, 82); ctx.lineTo(-82, 145); ctx.moveTo(62, 82); ctx.lineTo(82, 145); ctx.stroke();
+    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-88, -35, 176, 145, 38); ctx.fill();
+    ctx.fillStyle = secondary; ctx.beginPath(); ctx.roundRect(-48, 2, 96, 58, 16); ctx.fill();
+    ctx.strokeStyle = primary; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(-84, -8); ctx.lineTo(-124, 44); ctx.moveTo(84, -8); ctx.lineTo(124, 44); ctx.stroke();
+    ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(-96, -180, 192, 142, 48); ctx.fill();
+    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.roundRect(-76, -157, 152, 92, 30); ctx.fill();
+    const blink = Math.sin(globalTime * 2.1) > .97;
+    ctx.fillStyle = '#fff'; ctx.beginPath();
+    ctx.ellipse(-34, -116, 15, blink ? 3 : 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(34, -116, 15, blink ? 3 : 21, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = secondary; ctx.beginPath(); ctx.roundRect(-24, -86, 48, actor.talking ? 5 + Math.abs(Math.sin(globalTime * 15)) * 20 : 5, 8); ctx.fill();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(0, -180); ctx.lineTo(0, -218); ctx.stroke();
+    ctx.fillStyle = primary; ctx.beginPath(); ctx.arc(0, -226, 14, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // A readable, expressive mascot rather than the previous generic robot-shaped block.
+    ctx.translate(0, bob);
+    const walk = Math.sin(globalTime * 7 + state.x * .02) * 13;
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(0, 178, 92, 20, 0, 0, Math.PI * 2); ctx.fill();
+    // Legs and shoes
+    ctx.strokeStyle = '#263247'; ctx.lineWidth = 28; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-35, 90); ctx.lineTo(-43 + walk, 151); ctx.moveTo(35, 90); ctx.lineTo(43 - walk, 151); ctx.stroke();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 18;
+    ctx.beginPath(); ctx.moveTo(-43 + walk, 151); ctx.lineTo(-73 + walk, 158); ctx.moveTo(43 - walk, 151); ctx.lineTo(73 - walk, 158); ctx.stroke();
+    // Arms with opposing swing
+    ctx.strokeStyle = primary; ctx.lineWidth = 27;
+    ctx.beginPath(); ctx.moveTo(-68, -8); ctx.lineTo(-112, 40 + walk * .45); ctx.moveTo(68, -8); ctx.lineTo(112, 40 - walk * .45); ctx.stroke();
+    // Torso / jacket
+    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-72, -34, 144, 142, 34); ctx.fill();
+    ctx.fillStyle = secondary; ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(27, 5); ctx.lineTo(0, 72); ctx.lineTo(-27, 5); ctx.closePath(); ctx.fill();
+    // Neck and head
+    ctx.fillStyle = '#f4c7a1'; ctx.beginPath(); ctx.roundRect(-25, -68, 50, 48, 15); ctx.fill();
+    ctx.fillStyle = '#f4c7a1'; ctx.beginPath(); ctx.ellipse(0, -126, 82, 91, 0, 0, Math.PI * 2); ctx.fill();
+    // Hair silhouette
+    ctx.fillStyle = '#263247'; ctx.beginPath(); ctx.moveTo(-82, -130); ctx.quadraticCurveTo(-95, -235, -8, -222); ctx.quadraticCurveTo(75, -240, 84, -145); ctx.quadraticCurveTo(45, -181, 5, -174); ctx.quadraticCurveTo(-35, -158, -82, -130); ctx.fill();
+    // Eyes, brows, smile
+    const blink = Math.sin(globalTime * 2.0 + state.y * .01) > .985;
+    ctx.strokeStyle = '#263247'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-43, -151); ctx.lineTo(-20, -155); ctx.moveTo(20, -155); ctx.lineTo(43, -151); ctx.stroke();
+    ctx.fillStyle = '#263247'; ctx.beginPath();
+    ctx.ellipse(-30, -128, 7, blink ? 1 : 11, 0, 0, Math.PI * 2);
+    ctx.ellipse(30, -128, 7, blink ? 1 : 11, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#a84b45'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, -103, 19, .15, Math.PI - .15); ctx.stroke();
+    if (actor.talking) { ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.ellipse(0, -99, 11, 4 + Math.abs(Math.sin(globalTime * 15)) * 8, 0, 0, Math.PI * 2); ctx.fill(); }
   }
-
   ctx.restore();
 }
 
