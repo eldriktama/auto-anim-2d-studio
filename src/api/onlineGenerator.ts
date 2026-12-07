@@ -114,7 +114,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
   const validScenes = rawScenes.filter((scene) => scene && typeof scene === 'object' && !Array.isArray(scene));
   if (validScenes.length < 2) throw new Error('Storyboard minimal harus memiliki 2 adegan yang valid.');
 
-  const source = validScenes.slice(0, Math.max(4, Math.min(24, Math.ceil(duration / 5))));
+  const source = validScenes.slice(0, Math.max(4, Math.min(18, Math.ceil(duration / 6))));
   const rawDurations = source.map((scene: any) => {
     const value = Number(scene.duration);
     return Number.isFinite(value) && value > 0 ? value : duration / source.length;
@@ -135,13 +135,63 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
       const rawFrames = Array.isArray(actor.keyframes) ? actor.keyframes : [];
       const frames = rawFrames.filter((frame: unknown) => frame && typeof frame === 'object' && !Array.isArray(frame));
       const safeFrames = frames.length ? frames : [
-        { time: 0, x: width * (0.35 + (ai % 3) * 0.15), y: height * 0.55, scale: 1, rotation: 0, opacity: 1 },
-        { time: sceneDuration, x: width * (0.45 + (ai % 2) * 0.1), y: height * 0.52, scale: 1.08, rotation: 0, opacity: 1 }
+        { time: 0, x: width * (0.35 + (ai % 3) * 0.15), y: height * 0.55, scale: 0.88, rotation: -4, opacity: 0.15 },
+        { time: sceneDuration * 0.42, x: width * (0.45 + (ai % 2) * 0.1), y: height * 0.52, scale: 1.08, rotation: 2, opacity: 1 },
+        { time: sceneDuration, x: width * (0.5 + (ai % 2) * 0.08), y: height * 0.5, scale: 1, rotation: 0, opacity: 1 }
       ];
       const role = safeText(actor.role);
       const shapeType = safeText(actor.shapeType);
       const primaryColor = safeText(actor.primaryColor);
       const secondaryColor = safeText(actor.secondaryColor);
+      const rawXValues = safeFrames.map((frame: any) => Number(frame.x)).filter(Number.isFinite);
+      const rawYValues = safeFrames.map((frame: any) => Number(frame.y)).filter(Number.isFinite);
+      const normalizedCoordinates = rawXValues.length > 0 && rawYValues.length > 0 &&
+        Math.max(...rawXValues.map(Math.abs), ...rawYValues.map(Math.abs)) <= 2.5;
+      let normalizedFrames = safeFrames.map((frame: any) => {
+        const time = Number(frame.time);
+        const rawX = Number(frame.x);
+        const rawY = Number(frame.y);
+        const scale = Number(frame.scale);
+        const rotation = Number(frame.rotation);
+        const opacity = Number(frame.opacity);
+        const x = Number.isFinite(rawX) ? (normalizedCoordinates ? rawX * width : rawX) : width / 2;
+        const y = Number.isFinite(rawY) ? (normalizedCoordinates ? rawY * height : rawY) : height / 2;
+        return {
+          // AI keyframe timestamps are relative to the AI's original scene duration.
+          time: Math.max(0, Math.min(sceneDuration, (Number.isFinite(time) ? time : 0) * keyframeTimeScale)),
+          x: Math.max(-width * 0.2, Math.min(width * 1.2, x)),
+          y: Math.max(-height * 0.2, Math.min(height * 1.2, y)),
+          scale: Math.max(0.12, Math.min(3, Number.isFinite(scale) && scale !== 0 ? scale : 1)),
+          rotation: Math.max(-180, Math.min(180, Number.isFinite(rotation) ? rotation : 0)),
+          opacity: Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1))
+        };
+      }).sort((a: any, b: any) => a.time - b.time);
+      if (normalizedFrames.length === 1) {
+        const base = normalizedFrames[0];
+        normalizedFrames = [
+          { ...base, time: 0, x: base.x - width * 0.055, y: base.y + height * 0.018, scale: base.scale * 0.88, rotation: base.rotation - 5, opacity: 0.15 },
+          { ...base, time: sceneDuration * 0.42, opacity: 1 },
+          { ...base, time: sceneDuration, x: base.x + width * 0.035, y: base.y - height * 0.018, scale: base.scale * 1.04, rotation: base.rotation + 2, opacity: 1 }
+        ];
+      } else if (normalizedFrames.length === 2) {
+        const first = normalizedFrames[0];
+        const last = normalizedFrames[1];
+        normalizedFrames.splice(1, 0, {
+          time: (first.time + last.time) / 2,
+          x: (first.x + last.x) / 2,
+          y: (first.y + last.y) / 2,
+          scale: (first.scale + last.scale) / 2,
+          rotation: (first.rotation + last.rotation) / 2,
+          opacity: (first.opacity + last.opacity) / 2
+        });
+      }
+      if (normalizedFrames.length >= 3 && normalizedFrames.every((frame: any) =>
+        Math.abs(frame.x - normalizedFrames[0].x) < 1 && Math.abs(frame.y - normalizedFrames[0].y) < 1 &&
+        Math.abs(frame.scale - normalizedFrames[0].scale) < 0.001)) {
+        normalizedFrames[0] = { ...normalizedFrames[0], x: normalizedFrames[0].x - width * 0.035, y: normalizedFrames[0].y + height * 0.012, scale: normalizedFrames[0].scale * 0.94, opacity: Math.min(normalizedFrames[0].opacity, 0.25) };
+        const lastIndex = normalizedFrames.length - 1;
+        normalizedFrames[lastIndex] = { ...normalizedFrames[lastIndex], x: normalizedFrames[lastIndex].x + width * 0.025, y: normalizedFrames[lastIndex].y - height * 0.01, scale: normalizedFrames[lastIndex].scale * 1.03, opacity: 1 };
+      }
       return {
         id: safeText(actor.id) || `scene_${i + 1}_actor_${ai + 1}`,
         name: safeText(actor.name) || `Elemen ${ai + 1}`,
@@ -151,24 +201,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
         secondaryColor: /^#[0-9a-f]{6}$/i.test(secondaryColor) ? secondaryColor : '#f59e0b',
         label: typeof actor.label === 'string' ? actor.label.slice(0, 90) : undefined,
         talking: Boolean(actor.talking),
-        keyframes: safeFrames.map((frame: any) => {
-          const time = Number(frame.time);
-          const x = Number(frame.x);
-          const y = Number(frame.y);
-          const scale = Number(frame.scale);
-          const rotation = Number(frame.rotation);
-          const opacity = Number(frame.opacity);
-          return {
-            // AI keyframe timestamps are relative to the AI's original scene duration.
-            // Scale them with the normalized scene duration so motion timing stays proportional.
-            time: Math.max(0, Math.min(sceneDuration, (Number.isFinite(time) ? time : 0) * keyframeTimeScale)),
-            x: Number.isFinite(x) ? x : width / 2,
-            y: Number.isFinite(y) ? y : height / 2,
-            scale: Math.max(0.05, Math.min(5, Number.isFinite(scale) && scale !== 0 ? scale : 1)),
-            rotation: Number.isFinite(rotation) ? rotation : 0,
-            opacity: Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1))
-          };
-        }).sort((a: any, b: any) => a.time - b.time)
+        keyframes: normalizedFrames
       };
     });
     if (!actors.length) throw new Error(`Adegan ${i + 1} tidak memiliki elemen visual yang valid. Coba buat ulang storyboard.`);
@@ -260,7 +293,7 @@ export async function generateOnlineAnimationPackage(params: {
   let title = promptText;
 
   if (apiKeyText || geminiApiKey) {
-    const systemBrief = `Anda adalah sutradara film animasi 2D profesional, storyboard artist, character designer, dan penulis naskah retensi video pendek. Buat video animasi 2D yang terasa seperti kartun editorial berkualitas, bukan slide presentasi berisi kotak dan teks. Durasi total tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 9))} sampai ${Math.min(24, Math.ceil(duration / 5))} adegan dengan tempo visual bervariasi. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia natural, enak diucapkan, kalimat pendek, tidak mengulang ide, dan berkesinambungan. Struktur cerita: hook visual + verbal dalam 0-3 detik, curiosity gap, konteks ringkas, konflik/pertanyaan, eskalasi, fakta/kejutan, payoff memuaskan, CTA penutup yang kreatif dan spesifik topik untuk follow serta komentar. Jangan mengarang fakta; jika topik faktual, gunakan hanya fakta yang diberikan pengguna atau fakta umum yang sangat mapan dan beri bahasa hati-hati untuk hal yang tidak pasti. visualDescription harus menjelaskan blocking, aksi karakter, ekspresi, arah pandang, properti, komposisi foreground/background, gerak kamera dan transisi; jangan hanya menyebut suasana. Variasikan framing close-up, medium, wide, sudut rendah/tinggi, dan arah gerak antarscene. actors wajib tepat 3 elemen berbeda per scene: minimal satu karakter utama yang konsisten identitas/warna/desainnya di semua scene, satu karakter/objek pendukung, serta elemen teks hanya bila membantu. Hindari posisi semua aktor selalu di tengah; susun kiri/kanan/depan/belakang dengan kedalaman dan skala berbeda. Karakter utama harus role:"character",shapeType:"hero" untuk figur kartun manusia ekspresif atau "robot" hanya bila topiknya memang robot. Gunakan role:"prop" untuk benda spesifik yang berinteraksi dengan karakter dan role:"text" hanya untuk judul singkat 2-6 kata, bukan subtitle narasi panjang. Setiap karakter bergerak nyata dengan minimal 3 keyframes yang berbeda, termasuk anticipation, aksi utama, dan settle/follow-through; jangan hanya zoom pelan. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene dalam detik; x/y sesuai kanvas; warna #RRGGBB. Jaga konsistensi nama, kostum, warna dan proporsi karakter di seluruh scene. Pastikan tiap scene punya siluet dan komposisi yang berbeda. Total durasi semua scene harus tepat ${duration} detik.`;
+    const systemBrief = `Anda adalah sutradara film animasi 2D profesional, storyboard artist, character designer, dan penulis naskah retensi video pendek. Buat video animasi 2D yang terasa seperti kartun editorial berkualitas, bukan slide presentasi berisi kotak dan teks. Durasi total tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 9))} sampai ${Math.min(18, Math.ceil(duration / 6))} adegan dengan tempo visual bervariasi. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia natural, enak diucapkan, kalimat pendek, tidak mengulang ide, dan berkesinambungan. Struktur cerita: hook visual + verbal dalam 0-3 detik, curiosity gap, konteks ringkas, konflik/pertanyaan, eskalasi, fakta/kejutan, payoff memuaskan, CTA penutup yang kreatif dan spesifik topik untuk follow serta komentar. Jangan mengarang fakta; jika topik faktual, gunakan hanya fakta yang diberikan pengguna atau fakta umum yang sangat mapan dan beri bahasa hati-hati untuk hal yang tidak pasti. visualDescription harus menjelaskan blocking, aksi karakter, ekspresi, arah pandang, properti, komposisi foreground/background, gerak kamera dan transisi; jangan hanya menyebut suasana. Variasikan framing close-up, medium, wide, sudut rendah/tinggi, dan arah gerak antarscene. actors wajib 2-3 elemen visual berbeda per scene: satu karakter utama yang konsisten identitas/warna/desainnya di semua scene dan minimal satu properti atau karakter pendukung yang spesifik terhadap topik; elemen teks opsional hanya bila membantu. Hindari posisi semua aktor selalu di tengah; susun kiri/kanan/depan/belakang dengan kedalaman dan skala berbeda. Karakter utama harus role:"character",shapeType:"hero" untuk figur kartun manusia ekspresif atau "robot" hanya bila topiknya memang robot. Gunakan role:"prop" untuk benda spesifik yang berinteraksi dengan karakter dan role:"text" hanya untuk judul singkat 2-6 kata, bukan subtitle narasi panjang. Setiap karakter bergerak nyata dengan minimal 3 keyframes yang berbeda, termasuk anticipation, aksi utama, dan settle/follow-through; jangan hanya zoom pelan. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene dalam detik; x/y sesuai kanvas; warna #RRGGBB. Jaga konsistensi nama, kostum, warna dan proporsi karakter di seluruh scene. Pastikan tiap scene punya siluet dan komposisi yang berbeda. Total durasi semua scene harus tepat ${duration} detik.`;
     const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER:\n${sourceScriptText}` : ''}`;
     let rawText = '';
     let primaryError = '';
