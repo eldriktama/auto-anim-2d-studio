@@ -21,6 +21,7 @@ export default function App() {
   const [customDuration, setCustomDuration] = useState('45');
   const duration = durationPreset === 'custom' ? Math.max(5, Math.min(300, Number(customDuration) || 45)) : Number(durationPreset);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('autoanim_openrouter_api_key') || '');
+  const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem('autoanim_gemini_api_key') || '');
   const [model, setModel] = useState(() => localStorage.getItem('autoanim_openrouter_model') || DEFAULT_MODEL);
   const [showApiConfig, setShowApiConfig] = useState(false);
   const [isGeneratingOnline, setIsGeneratingOnline] = useState(false);
@@ -124,7 +125,8 @@ export default function App() {
       setIsGeneratingOnline(true); setOnlineProgress(4);
       localStorage.setItem('autoanim_openrouter_api_key', safeText(apiKey));
       localStorage.setItem('autoanim_openrouter_model', safeText(model) || DEFAULT_MODEL);
-      const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
+      localStorage.setItem('autoanim_gemini_api_key', safeText(geminiApiKey));
+      const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, geminiApiKey, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
       setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
     } catch (e: any) {
@@ -217,7 +219,7 @@ export default function App() {
 
   return <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
     <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
-      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">OpenRouter AI • Script • Audio Timeline • MP4</p></div></div>
+      <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center"><Film className="w-5 h-5" /></div><div><h1 className="font-bold text-sm">AutoAnim 2D Studio</h1><p className="text-[11px] text-slate-400">OpenRouter utama + Gemini cadangan • Script • Audio • MP4</p></div></div>
       <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border ${isOnline ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'}`}>{isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
     </header>
     <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
@@ -228,16 +230,16 @@ export default function App() {
         <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
         {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
           <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
-          <label className="text-xs text-slate-400">Model OpenRouter</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
+          <label className="text-xs text-slate-400">Gemini API Key (cadangan otomatis)</label><input type="password" value={geminiApiKey} onChange={e => setGeminiApiKey(e.target.value)} placeholder="Tempel Gemini API Key dari Google AI Studio" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/><label className="text-xs text-slate-400">Model OpenRouter</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
           <p className="text-[10px] text-amber-300">Key disimpan di browser pada perangkat ini. Jangan bagikan API key. Karena aplikasi berjalan di browser, pemilik perangkat dapat mengakses key tersebut.</p>
-          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', safeText(model)); setNotice('Pengaturan OpenRouter disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
+          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', safeText(apiKey)); localStorage.setItem('autoanim_openrouter_model', safeText(model) || DEFAULT_MODEL); localStorage.setItem('autoanim_gemini_api_key', safeText(geminiApiKey)); setNotice('Pengaturan OpenRouter disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
         </div>}
         <div><label className="block text-xs text-slate-400 mb-1.5">Ide / topik animasi</label><textarea rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm" placeholder="Jelaskan topik, tujuan, gaya visual, audiens, dan pesan utama..."/></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="block text-xs text-slate-400 mb-1.5">Rasio video</label><select value={aspectRatio} onChange={e => setAspectRatio(e.target.value as any)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"><option value="9:16">9:16 — Shorts / Reels / TikTok</option><option value="16:9">16:9 — YouTube / Landscape</option></select></div>
           <div><label className="block text-xs text-slate-400 mb-1.5">Durasi target</label><select value={durationPreset} onChange={e => setDurationPreset(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs">{DURATION_PRESETS.map(v => <option key={v} value={String(v)}>{v} detik</option>)}<option value="custom">Custom (5–300 detik)</option></select>{durationPreset === 'custom' && <input type="number" min="5" max="300" value={customDuration} onChange={e => setCustomDuration(e.target.value)} className="mt-2 w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"/>}</div>
         </div>
-        <button disabled={isGeneratingOnline || !isOnline} onClick={handleGenerate} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'OpenRouter sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan AI'}</button>
+        <button disabled={isGeneratingOnline || !isOnline} onClick={handleGenerate} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'AI sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan AI'}</button>
         {isGeneratingOnline && <div><div className="flex justify-between text-[11px] text-indigo-300 mb-1"><span>{onlineStatus}</span><span>{onlineProgress}%</span></div><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-indigo-500" style={{width:`${onlineProgress}%`}}/></div></div>}
       </section>
 
