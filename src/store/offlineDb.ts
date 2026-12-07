@@ -33,10 +33,15 @@ export async function saveProjectWithAssets(
     if (assets.length > 0) {
       await db.assets.bulkPut(assets);
     }
-    await db.projects.put({
-      ...project,
-      assetsReadyOffline: true
-    });
+    const requiredKeys = [
+      ...(project.audioTracks || []).map(track => track.assetKey),
+      ...(project.scenes || []).flatMap(scene => (scene.actors || []).flatMap(actor =>
+        actor.assetFrameKeys?.length ? actor.assetFrameKeys : (actor.assetKey ? [actor.assetKey] : [])
+      ))
+    ];
+    const stored = requiredKeys.length ? await db.assets.bulkGet(requiredKeys) : [];
+    const assetsReadyOffline = stored.every(asset => Boolean(asset?.blob && asset.blob.size > 0));
+    await db.projects.put({ ...project, assetsReadyOffline });
   });
 }
 
@@ -56,9 +61,11 @@ export async function verifyProjectOfflineReadiness(project: AnimationProject): 
   }
   for (const scene of project.scenes) {
     for (const actor of scene.actors || []) {
-      if (!actor.assetKey) continue;
-      const asset = await db.assets.get(actor.assetKey);
-      if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
+      const keys = actor.assetFrameKeys?.length ? actor.assetFrameKeys : (actor.assetKey ? [actor.assetKey] : []);
+      for (const key of keys) {
+        const asset = await db.assets.get(key);
+        if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
+      }
     }
   }
   return true;
