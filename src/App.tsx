@@ -10,6 +10,7 @@ import { getTotalDuration, renderFrameAtTime } from './engine/canvas2dEngine';
 import { renderProjectOfflineToMp4 } from './renderer/offlineVideoRenderer';
 
 const DEFAULT_MODEL = 'openrouter/free';
+const safeText = (value: unknown) => value == null ? '' : String(value).trim();
 const DURATION_PRESETS = [15, 30, 60, 90, 120];
 
 export default function App() {
@@ -118,15 +119,19 @@ export default function App() {
   const handleGenerate = async (sourceScript?: string) => {
     setErrorMsg(null); setNotice(null); setOutputVideoUrl(null); setIsPlaying(false);
     if (!isOnline) { setErrorMsg('Koneksi internet diperlukan untuk membuat storyboard menggunakan OpenRouter.'); return; }
-    if (!apiKey.trim()) { setErrorMsg('Masukkan API Key OpenRouter terlebih dahulu.'); setShowApiConfig(true); return; }
+    if (!safeText(apiKey)) { setErrorMsg('Masukkan API Key OpenRouter terlebih dahulu.'); setShowApiConfig(true); return; }
     try {
       setIsGeneratingOnline(true); setOnlineProgress(4);
-      localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim());
-      localStorage.setItem('autoanim_openrouter_model', model.trim() || DEFAULT_MODEL);
+      localStorage.setItem('autoanim_openrouter_api_key', safeText(apiKey));
+      localStorage.setItem('autoanim_openrouter_model', safeText(model) || DEFAULT_MODEL);
       const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
       setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
-    } catch (e: any) { setErrorMsg(e?.message || 'Gagal membuat storyboard.'); }
+    } catch (e: any) {
+      const message = safeText(e?.message) || 'Gagal membuat storyboard.';
+      const stack = typeof e?.stack === 'string' ? e.stack.split('\\n').slice(1, 4).join(' | ') : '';
+      setErrorMsg(stack ? `${message} — Detail: ${stack}` : message);
+    }
     finally { setIsGeneratingOnline(false); }
   };
 
@@ -225,7 +230,7 @@ export default function App() {
           <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
           <label className="text-xs text-slate-400">Model OpenRouter</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
           <p className="text-[10px] text-amber-300">Key disimpan di browser pada perangkat ini. Jangan bagikan API key. Karena aplikasi berjalan di browser, pemilik perangkat dapat mengakses key tersebut.</p>
-          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', model.trim()); setNotice('Pengaturan OpenRouter disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
+          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', safeText(model)); setNotice('Pengaturan OpenRouter disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
         </div>}
         <div><label className="block text-xs text-slate-400 mb-1.5">Ide / topik animasi</label><textarea rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm" placeholder="Jelaskan topik, tujuan, gaya visual, audiens, dan pesan utama..."/></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
