@@ -213,7 +213,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
       id: safeText(scene.id) || `scene_${i + 1}`,
       title: safeText(scene.title) || `Adegan ${i + 1}`,
       duration: sceneDuration,
-      bgGradient: [safeText(bg[0]) || '#101827', safeText(bg[1]) || '#263653'],
+      bgGradient: [/^#[0-9a-f]{6}$/i.test(safeText(bg[0])) ? safeText(bg[0]) : '#101827', /^#[0-9a-f]{6}$/i.test(safeText(bg[1])) ? safeText(bg[1]) : '#263653'],
       cameraZoom: [Number(zoom[0]) || 1, Number(zoom[1]) || 1.08],
       narration: safeText(scene.narration),
       visualDescription: safeText(scene.visualDescription) || safeText(scene.visual),
