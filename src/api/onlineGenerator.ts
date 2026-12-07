@@ -128,6 +128,8 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
     elapsed += sceneDuration;
     const bg = Array.isArray(scene.bgGradient) && scene.bgGradient.length >= 2 ? scene.bgGradient : ['#101827', '#263653'];
     const zoom = Array.isArray(scene.cameraZoom) && scene.cameraZoom.length >= 2 ? scene.cameraZoom : [1, 1.08];
+    const sourceSceneDuration = rawDurations[i];
+    const keyframeTimeScale = sceneDuration / Math.max(0.001, sourceSceneDuration);
     const rawActors = Array.isArray(scene.actors) ? scene.actors : [];
     const actors: SceneActor[] = rawActors.filter((actor: unknown) => actor && typeof actor === 'object' && !Array.isArray(actor)).map((actor: any, ai: number) => {
       const rawFrames = Array.isArray(actor.keyframes) ? actor.keyframes : [];
@@ -157,7 +159,9 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
           const rotation = Number(frame.rotation);
           const opacity = Number(frame.opacity);
           return {
-            time: Math.max(0, Math.min(sceneDuration, Number.isFinite(time) ? time : 0)),
+            // AI keyframe timestamps are relative to the AI's original scene duration.
+            // Scale them with the normalized scene duration so motion timing stays proportional.
+            time: Math.max(0, Math.min(sceneDuration, (Number.isFinite(time) ? time : 0) * keyframeTimeScale)),
             x: Number.isFinite(x) ? x : width / 2,
             y: Number.isFinite(y) ? y : height / 2,
             scale: Math.max(0.05, Math.min(5, Number.isFinite(scale) && scale !== 0 ? scale : 1)),
