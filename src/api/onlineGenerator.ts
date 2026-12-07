@@ -1,5 +1,6 @@
 import { AnimationProject, AnimationScene, SceneActor, AudioTrack } from '../types/animation';
 import { CachedAsset } from '../store/offlineDb';
+import { getKenneyCharacterAssetUrl } from '../assets/kenneyAssets';
 
 const DEFAULT_MODEL = 'openrouter/free';
 
@@ -233,6 +234,7 @@ function normalizeScenes(rawScenes: unknown, duration: number, width: number, he
         label: typeof actor.label === 'string' ? actor.label.slice(0, 90) : undefined,
         talking: Boolean(actor.talking),
         expression: ['neutral', 'happy', 'sad', 'surprised', 'angry', 'thinking'].includes(expression) ? expression as SceneActor['expression'] : 'neutral',
+        assetUrl: getKenneyCharacterAssetUrl(scene, actor, i),
         keyframes: normalizedFrames
       };
     });
