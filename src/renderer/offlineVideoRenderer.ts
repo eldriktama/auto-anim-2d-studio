@@ -1,6 +1,6 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { AnimationProject } from '../types/animation';
-import { getTotalDuration, renderFrameAtTime } from '../engine/canvas2dEngine';
+import { getTotalDuration, preloadProjectAssets, renderFrameAtTime } from '../engine/canvas2dEngine';
 import { getAssetBlob } from '../store/offlineDb';
 
 type RenderParams = {
@@ -73,7 +73,10 @@ export async function renderProjectOfflineToMp4({ project, onProgress }: RenderP
   if (!videoSupport.supported) throw new Error('Perangkat tidak mendukung konfigurasi H.264 yang diminta.');
   if (!audioSupport.supported) throw new Error('Perangkat tidak mendukung AAC-LC untuk ekspor MP4.');
 
-  onProgress(7, 'Mencampur voice-over, musik, dan efek suara...');
+  onProgress(6, 'Memuat aset karakter dan pose...');
+  await preloadProjectAssets(project);
+
+  onProgress(8, 'Mencampur voice-over, musik, dan efek suara...');
   const offlineAudio = new OfflineAudioContext(1, totalAudioSamples, sampleRate);
   for (const track of project.audioTracks || []) {
     const blob = await getAssetBlob(track.assetKey);
