@@ -1,22 +1,30 @@
 import { AnimationProject, AnimationScene, KeyframeProp, SceneActor } from '../types/animation';
+import { getAssetBlob } from '../store/offlineDb';
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 const characterImageCache = new Map<string, HTMLImageElement | null>();
 
 export async function preloadProjectAssets(project: AnimationProject): Promise<void> {
-  const urls = Array.from(new Set((project.scenes || []).flatMap(scene =>
-    (scene.actors || []).map(actor => actor?.assetUrl).filter((url): url is string => typeof url === 'string' && url.startsWith('https://'))
-  )));
-  await Promise.all(urls.map(url => {
-    if (characterImageCache.has(url)) return Promise.resolve();
-    return new Promise<void>(resolve => {
+  const actors = (project.scenes || []).flatMap(scene => scene.actors || []).filter(actor => actor && (actor.assetKey || actor.assetUrl));
+  const entries = Array.from(new Map(actors.map(actor => [actor.assetKey || actor.assetUrl as string, actor])).entries());
+  await Promise.all(entries.map(async ([cacheKey, actor]) => {
+    if (!cacheKey || characterImageCache.has(cacheKey)) return;
+    let sourceUrl = actor.assetUrl || '';
+    try {
+      if (actor.assetKey) {
+        const blob = await getAssetBlob(actor.assetKey);
+        if (blob && blob.size > 0) sourceUrl = URL.createObjectURL(blob);
+      }
+    } catch { /* Fall back to the pinned public asset URL. */ }
+    if (!sourceUrl) { characterImageCache.set(cacheKey, null); return; }
+    await new Promise<void>(resolve => {
       const image = new Image();
-      const timeout = window.setTimeout(() => { characterImageCache.set(url, null); resolve(); }, 8000);
+      const timeout = window.setTimeout(() => { characterImageCache.set(cacheKey, null); resolve(); }, 8000);
       image.crossOrigin = 'anonymous';
-      image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(url, image); resolve(); };
-      image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(url, null); resolve(); };
-      image.src = url;
+      image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, image); resolve(); };
+      image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, null); resolve(); };
+      image.src = sourceUrl;
     });
   }));
 }
@@ -105,7 +113,8 @@ function drawActor(
   const primary = typeof actor.primaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.primaryColor) ? actor.primaryColor : '#38bdf8';
   const secondary = typeof actor.secondaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.secondaryColor) ? actor.secondaryColor : '#f59e0b';
 
-  const characterImage = actor.role === 'character' && actor.assetUrl ? characterImageCache.get(actor.assetUrl) : null;
+  const assetCacheKey = actor.assetKey || actor.assetUrl;
+  const characterImage = actor.role === 'character' && assetCacheKey ? characterImageCache.get(assetCacheKey) : null;
   if (characterImage && characterImage.complete && characterImage.naturalWidth > 0) {
     const targetHeight = 440;
     const targetWidth = targetHeight * characterImage.naturalWidth / Math.max(1, characterImage.naturalHeight);
