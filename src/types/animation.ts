@@ -17,6 +17,7 @@ export interface SceneActor {
   label?: string;
   talking?: boolean;
   expression?: 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'thinking';
+  assetUrl?: string;
   keyframes: KeyframeProp[];
 }
 
