@@ -9,7 +9,7 @@ import { db, saveProjectWithAssets, verifyProjectOfflineReadiness } from './stor
 import { getTotalDuration, renderFrameAtTime } from './engine/canvas2dEngine';
 import { renderProjectOfflineToMp4 } from './renderer/offlineVideoRenderer';
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = 'openrouter/free';
 const DURATION_PRESETS = [15, 30, 60, 90, 120];
 
 export default function App() {
@@ -19,8 +19,8 @@ export default function App() {
   const [durationPreset, setDurationPreset] = useState('60');
   const [customDuration, setCustomDuration] = useState('45');
   const duration = durationPreset === 'custom' ? Math.max(5, Math.min(300, Number(customDuration) || 45)) : Number(durationPreset);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('autoanim_gemini_api_key') || '');
-  const [model, setModel] = useState(() => localStorage.getItem('autoanim_gemini_model') || DEFAULT_MODEL);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('autoanim_openrouter_api_key') || '');
+  const [model, setModel] = useState(() => localStorage.getItem('autoanim_openrouter_model') || DEFAULT_MODEL);
   const [showApiConfig, setShowApiConfig] = useState(false);
   const [isGeneratingOnline, setIsGeneratingOnline] = useState(false);
   const [onlineStatus, setOnlineStatus] = useState('');
@@ -121,11 +121,11 @@ export default function App() {
     if (!apiKey.trim()) { setErrorMsg('Masukkan Gemini API Key terlebih dahulu. Generator lokal bukan AI Gemini dan hanya untuk demo.'); setShowApiConfig(true); return; }
     try {
       setIsGeneratingOnline(true); setOnlineProgress(4);
-      localStorage.setItem('autoanim_gemini_api_key', apiKey.trim());
-      localStorage.setItem('autoanim_gemini_model', model.trim() || DEFAULT_MODEL);
+      localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim());
+      localStorage.setItem('autoanim_openrouter_model', model.trim() || DEFAULT_MODEL);
       const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
-      setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh Gemini. Periksa naskah, lalu unggah voice-over Anda.');
+      setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
     } catch (e: any) { setErrorMsg(e?.message || 'Gagal membuat storyboard.'); }
     finally { setIsGeneratingOnline(false); }
   };
@@ -220,19 +220,19 @@ export default function App() {
       {notice && <div className="bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-xl text-xs">{notice}</div>}
 
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
-        <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & Gemini AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API Gemini</button></div>
+        <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & Gemini AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
         {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
-          <label className="text-xs text-slate-400">Google Gemini API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel Gemini API Key dari Google AI Studio" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
-          <label className="text-xs text-slate-400">Model Gemini</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
-          <p className="text-[10px] text-amber-300">Key disimpan di penyimpanan lokal browser pada perangkat ini. Jangan bagikan perangkat atau key. API key di browser tidak dapat disembunyikan dari pemilik perangkat.</p>
-          <button onClick={() => { localStorage.setItem('autoanim_gemini_api_key', apiKey.trim()); localStorage.setItem('autoanim_gemini_model', model.trim()); setNotice('Pengaturan Gemini disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
+          <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
+          <label className="text-xs text-slate-400">Model OpenRouter</label><input value={model} onChange={e => setModel(e.target.value)} placeholder={DEFAULT_MODEL} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
+          <p className="text-[10px] text-amber-300">Key disimpan di browser pada perangkat ini. Jangan bagikan API key. Karena aplikasi berjalan di browser, pemilik perangkat dapat mengakses key tersebut.</p>
+          <button onClick={() => { localStorage.setItem('autoanim_openrouter_api_key', apiKey.trim()); localStorage.setItem('autoanim_openrouter_model', model.trim()); setNotice('Pengaturan Gemini disimpan di perangkat ini.'); }} className="bg-indigo-600 rounded-lg px-3 py-2 text-xs">Simpan konfigurasi</button>
         </div>}
         <div><label className="block text-xs text-slate-400 mb-1.5">Ide / topik animasi</label><textarea rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm" placeholder="Jelaskan topik, tujuan, gaya visual, audiens, dan pesan utama..."/></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="block text-xs text-slate-400 mb-1.5">Rasio video</label><select value={aspectRatio} onChange={e => setAspectRatio(e.target.value as any)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"><option value="9:16">9:16 — Shorts / Reels / TikTok</option><option value="16:9">16:9 — YouTube / Landscape</option></select></div>
           <div><label className="block text-xs text-slate-400 mb-1.5">Durasi target</label><select value={durationPreset} onChange={e => setDurationPreset(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs">{DURATION_PRESETS.map(v => <option key={v} value={String(v)}>{v} detik</option>)}<option value="custom">Custom (5–300 detik)</option></select>{durationPreset === 'custom' && <input type="number" min="5" max="300" value={customDuration} onChange={e => setCustomDuration(e.target.value)} className="mt-2 w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs"/>}</div>
         </div>
-        <button disabled={isGeneratingOnline || !isOnline} onClick={handleGenerate} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'Gemini sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan Gemini'}</button>
+        <button disabled={isGeneratingOnline || !isOnline} onClick={handleGenerate} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'OpenRouter sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan AI'}</button>
         {isGeneratingOnline && <div><div className="flex justify-between text-[11px] text-indigo-300 mb-1"><span>{onlineStatus}</span><span>{onlineProgress}%</span></div><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-indigo-500" style={{width:`${onlineProgress}%`}}/></div></div>}
       </section>
 
@@ -280,7 +280,7 @@ export default function App() {
           {outputVideoUrl && <div className="space-y-2 border-t border-slate-800 pt-3"><video src={outputVideoUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={outputVideoUrl} download="autoanim-2d-studio.mp4" className="block text-center bg-emerald-600 rounded-xl p-3 text-xs font-semibold"><Download className="w-4 h-4 inline mr-2"/>Download MP4</a></div>}
         </section>
       </>}
-      <p className="text-[10px] text-slate-600 text-center">AutoAnim 2D Studio • Gemini API dipakai hanya untuk generasi storyboard. Rendering dan mixing audio dilakukan di perangkat.</p>
+      <p className="text-[10px] text-slate-600 text-center">AutoAnim 2D Studio • OpenRouter API dipakai hanya untuk generasi storyboard. Rendering dan mixing audio dilakukan di perangkat.</p>
     </main>
   </div>;
 }
