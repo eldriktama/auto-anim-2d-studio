@@ -16,6 +16,7 @@ export interface SceneActor {
   secondaryColor: string;
   label?: string;
   talking?: boolean;
+  expression?: 'neutral' | 'happy' | 'sad' | 'surprised' | 'angry' | 'thinking';
   keyframes: KeyframeProp[];
 }
 
