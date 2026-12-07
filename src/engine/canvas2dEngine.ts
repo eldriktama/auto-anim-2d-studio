@@ -309,7 +309,7 @@ export function renderFrameAtTime(
       ctx.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
       const output: string[] = [];
       let line = '';
-      for (const word of activeScene.narration.split(/\s+/)) {
+      for (const word of narration.split(/\s+/)) {
         const candidate = line ? `${line} ${word}` : word;
         if (line && ctx.measureText(candidate).width > textW) { output.push(line); line = word; }
         else line = candidate;
