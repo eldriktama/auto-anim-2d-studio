@@ -186,7 +186,14 @@ function drawActor(
     ctx.fillStyle = '#263247'; ctx.beginPath();
     ctx.ellipse(-30, -128, 7, blink ? 1 : 11, 0, 0, Math.PI * 2);
     ctx.ellipse(30, -128, 7, blink ? 1 : 11, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#a84b45'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, -103, 19, .15, Math.PI - .15); ctx.stroke();
+    const expression = actor.expression || 'neutral';
+    ctx.strokeStyle = '#a84b45'; ctx.lineWidth = 6; ctx.beginPath();
+    if (expression === 'sad') ctx.arc(0, -91, 18, Math.PI + .2, Math.PI * 2 - .2);
+    else if (expression === 'angry') { ctx.moveTo(-15, -94); ctx.lineTo(15, -94); }
+    else if (expression === 'surprised') ctx.ellipse(0, -99, 10, 15, 0, 0, Math.PI * 2);
+    else if (expression === 'thinking') { ctx.moveTo(-12, -96); ctx.quadraticCurveTo(0, -88, 15, -99); }
+    else ctx.arc(0, -112, 19, .15, Math.PI - .15);
+    ctx.stroke();
     if (actor.talking) { ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.ellipse(0, -99, 11, 4 + Math.abs(Math.sin(globalTime * 15)) * 8, 0, 0, Math.PI * 2); ctx.fill(); }
   }
   ctx.restore();
