@@ -50,13 +50,63 @@ function safeJson(text: string): any {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-function extractOutputText(data: any): string {
+function extractOutputText(data: any, provider: 'openrouter' | 'gemini'): string {
+  if (provider === 'gemini') {
+    const parts = Array.isArray(data?.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+    return parts.filter((part: any) => typeof part?.text === 'string').map((part: any) => part.text).join('\n').trim();
+  }
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content === 'string') return content.trim();
-  if (Array.isArray(content)) {
-    return content.filter((part: any) => part && typeof part.text === 'string').map((part: any) => part.text).join('\n').trim();
-  }
+  if (Array.isArray(content)) return content.filter((part: any) => typeof part?.text === 'string').map((part: any) => part.text).join('\n').trim();
   return '';
+}
+
+async function readJsonResponse(response: Response): Promise<any> {
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); }
+  catch { throw new Error(`Respons server bukan JSON valid (HTTP ${response.status}): ${raw.slice(0, 400)}`); }
+  if (!response.ok) {
+    const message = safeText(data?.error?.message || data?.message || raw);
+    throw new Error(`HTTP ${response.status}: ${message.slice(0, 600)}`);
+  }
+  return data;
+}
+
+async function requestOpenRouter(apiKey: string, model: string, userInput: string): Promise<string> {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'HTTP-Referer': 'https://eldriktama.github.io/auto-anim-2d-studio/', 'X-Title': 'AutoAnim 2D Studio' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'Keluarkan hanya JSON valid. Jangan gunakan markdown atau code fence.' },
+        { role: 'user', content: userInput }
+      ],
+      temperature: 0.7,
+      max_tokens: 12000
+    })
+  });
+  const data = await readJsonResponse(response);
+  const text = extractOutputText(data, 'openrouter');
+  if (!text) throw new Error('OpenRouter mengembalikan respons kosong.');
+  return text;
+}
+
+async function requestGemini(apiKey: string, userInput: string): Promise<string> {
+  const model = 'gemini-2.5-flash';
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: userInput }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 12000 }
+    })
+  });
+  const data = await readJsonResponse(response);
+  const text = extractOutputText(data, 'gemini');
+  if (!text) throw new Error('Gemini mengembalikan respons kosong.');
+  return text;
 }
 
 function normalizeScenes(rawScenes: any[], duration: number, width: number, height: number): AnimationScene[] {
@@ -151,6 +201,7 @@ export async function generateOnlineAnimationPackage(params: {
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;
   model?: string;
+  geminiApiKey?: string;
   duration: number;
   sourceScript?: string;
   onProgress: (step: string, pct: number) => void;
@@ -159,6 +210,7 @@ export async function generateOnlineAnimationPackage(params: {
   const aspectRatio = params.aspectRatio;
   const apiKeyText = safeText(params.apiKey);
   const modelText = safeText(params.model) || DEFAULT_MODEL;
+  const geminiApiKey = safeText(params.geminiApiKey);
   const duration = params.duration;
   const sourceScriptText = safeText(params.sourceScript);
   const onProgress = params.onProgress;
@@ -172,53 +224,40 @@ export async function generateOnlineAnimationPackage(params: {
   let scenes: AnimationScene[];
   let title = promptText;
 
-  if (apiKeyText) {
-    onProgress('Mengirim brief ke OpenRouter Free Models...', 18);
-    const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah profesional. Buat storyboard siap produksi untuk video berdurasi tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 7))} sampai ${Math.min(40, Math.ceil(duration / 3))} adegan sesuai ritme, bukan adegan kosong. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration harus berupa naskah VO bahasa Indonesia yang enak dibacakan, informatif, tidak bertele-tele, berkesinambungan dari awal sampai akhir. Adegan pertama wajib hook kuat dalam 0-3 detik, buka curiosity gap dan jangan membocorkan jawaban. Susun retensi: hook, konteks, pertanyaan/konflik, detail atau fakta mengejutkan, eskalasi, payoff, penutup. Adegan terakhir WAJIB mengajak follow dan komentar secara kreatif, alami, spesifik terhadap topik; jangan gunakan CTA generik yang sama untuk semua topik. Jangan mengarang fakta spesifik bila topiknya faktual; tandai ketidakpastian. visualDescription harus menjelaskan aksi karakter, ekspresi, komposisi, gerakan kamera, transisi, dan elemen visual 2D yang bervariasi. soundCues berisi cue SFX singkat seperti whoosh,pop,impact,click,footsteps,riser. actors minimal 2 elemen per scene, termasuk karakter dan teks/prop. Bentuk actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif terhadap awal scene dan berada dalam durasi scene; x/y dalam koordinat kanvas. Pastikan variasi gerak nyata, tidak hanya karakter diam. Gunakan warna valid #RRGGBB. Durasi semua scene harus berjumlah ${duration} detik.`;
-    const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER YANG WAJIB MENJADI DASAR VISUAL DAN NARASI (jaga isi dan urutan inti; boleh rapikan agar pas durasi, jangan menghilangkan CTA):\n${sourceScriptText}` : ''}`;
-    // OpenRouter provides one OpenAI-compatible endpoint and routes the free model
-    // alias to an available free model that supports the requested JSON response format.
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKeyText}`,
-        'HTTP-Referer': 'https://eldriktama.github.io/auto-anim-2d-studio/',
-        'X-Title': 'AutoAnim 2D Studio'
-      },
-      body: JSON.stringify({
-        model: modelText,
-        messages: [
-          { role: 'system', content: 'Keluarkan hanya JSON valid sesuai instruksi pengguna. Jangan gunakan markdown atau code fence.' },
-          { role: 'user', content: userInput }
-        ],
-        response_format: { type: 'json_object' },
-        temperature: 0.7,
-        max_tokens: 12000
-      })
-    });
-    if (!response.ok) {
-      const raw = await response.text().catch(() => '');
-      let detail = raw;
-      try { const j = JSON.parse(raw); detail = j.error?.message || j.message || raw; } catch { /* keep raw */ }
-      if (response.status === 401 || response.status === 403) throw new Error(`OpenRouter menolak API key atau akses akun (HTTP ${response.status}). Periksa API key OpenRouter. ${detail}`);
-      if (response.status === 402) throw new Error(`OpenRouter meminta kredit atau saldo. Pastikan model yang dipakai adalah openrouter/free dan akun tidak memiliki saldo negatif. ${detail}`);
-      if (response.status === 429) throw new Error(`Batas gratis OpenRouter tercapai atau model sedang sibuk (HTTP 429). Coba lagi beberapa saat. ${detail}`);
-      throw new Error(`OpenRouter API gagal (HTTP ${response.status}): ${detail.slice(0, 700)}`);
+  if (apiKeyText || geminiApiKey) {
+    const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah profesional. Buat storyboard siap produksi untuk video berdurasi tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 7))} sampai ${Math.min(40, Math.ceil(duration / 3))} adegan. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia, berkesinambungan. Adegan pertama wajib hook kuat dalam 0-3 detik, curiosity gap, lalu konteks, konflik, fakta, eskalasi, payoff, penutup. Adegan terakhir mengajak follow dan komentar secara kreatif serta spesifik topik. Jangan mengarang fakta spesifik. visualDescription menjelaskan aksi, ekspresi, komposisi, gerak kamera dan transisi. soundCues berupa cue singkat. actors minimal 2 elemen. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene; x/y sesuai kanvas; warna #RRGGBB. Total durasi adegan harus ${duration} detik.`;
+    const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER:\n${sourceScriptText}` : ''}`;
+    let rawText = '';
+    let primaryError = '';
+    if (apiKeyText) {
+      try {
+        onProgress('Mencoba AI utama: OpenRouter...', 18);
+        rawText = await requestOpenRouter(apiKeyText, modelText, userInput);
+        // Validate before accepting provider output; invalid JSON also triggers fallback.
+        safeJson(rawText);
+      } catch (error) {
+        primaryError = error instanceof Error ? error.message : String(error);
+        if (!geminiApiKey) throw new Error(`OpenRouter gagal: ${primaryError}. Tambahkan Gemini API key agar cadangan otomatis dapat digunakan.`);
+      }
     }
-    onProgress('Memvalidasi storyboard, naskah, dan keyframe...', 65);
-    const data = await response.json();
-    const rawText = extractOutputText(data);
-    if (!rawText) throw new Error('OpenRouter mengirim respons kosong. Coba ulangi atau pilih model lain.');
+    if (!rawText && geminiApiKey) {
+      try {
+        onProgress('OpenRouter gagal. Beralih otomatis ke Gemini cadangan...', 38);
+        rawText = await requestGemini(geminiApiKey, userInput);
+        safeJson(rawText);
+      } catch (error) {
+        const fallbackError = error instanceof Error ? error.message : String(error);
+        throw new Error(`Kedua AI gagal. OpenRouter: ${primaryError || 'tidak digunakan'}. Gemini: ${fallbackError}`);
+      }
+    }
+    onProgress('Memvalidasi storyboard, naskah, dan keyframe...', 68);
     const parsed = safeJson(rawText);
-    title = String(parsed.title || title);
-    scenes = normalizeScenes(parsed.scenes, duration, width, height);
+    title = safeText(parsed?.title) || title;
+    scenes = normalizeScenes(parsed?.scenes, duration, width, height);
     const lastScene = scenes[scenes.length - 1];
     const hasFollow = /follow|ikuti|ikuti akun|ikuti kanal/i.test(lastScene.narration);
     const hasComment = /komentar|komen|tulis|ceritakan|pendapat/i.test(lastScene.narration);
-    if (!hasFollow || !hasComment) {
-      lastScene.narration = `${safeText(lastScene.narration)}\n\nKalau kamu punya sudut pandang tentang ${promptText}, ceritakan di kolom komentar. Ikuti akun ini juga, karena pembahasan berikutnya akan membuka sisi lain dari topik ini.`.trim();
-    }
+    if (!hasFollow || !hasComment) lastScene.narration = `${safeText(lastScene.narration)}\n\nCeritakan pendapatmu di komentar dan ikuti akun ini untuk cerita berikutnya.`.trim();
   } else {
     onProgress('Mode lokal aktif — ini bukan hasil generasi AI.', 30);
     await new Promise((resolve) => setTimeout(resolve, 250));
