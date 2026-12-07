@@ -9,10 +9,14 @@ function easeInOutCubic(t: number): number {
 }
 
 export function interpolateKeyframes(keyframes: KeyframeProp[], localTime: number): KeyframeProp {
-  if (keyframes.length === 0) {
-    return { time: 0, x: 540, y: 540, scale: 1, rotation: 0, opacity: 1 };
+  const validFrames = Array.isArray(keyframes) ? keyframes.filter((frame: any) =>
+    frame && Number.isFinite(Number(frame.time)) && Number.isFinite(Number(frame.x)) &&
+    Number.isFinite(Number(frame.y)) && Number.isFinite(Number(frame.scale))
+  ) : [];
+  if (validFrames.length === 0) {
+    return { time: 0, x: 540, y: 960, scale: 1, rotation: 0, opacity: 1 };
   }
-  const ordered = [...keyframes].sort((a, b) => a.time - b.time);
+  const ordered = [...validFrames].sort((a, b) => a.time - b.time);
   if (localTime <= ordered[0].time) return ordered[0];
   if (localTime >= ordered[ordered.length - 1].time) return ordered[ordered.length - 1];
 
@@ -48,11 +52,11 @@ function drawActor(
   ctx.rotate((state.rotation * Math.PI) / 180);
   ctx.scale(state.scale, state.scale);
   const bob = Math.sin(globalTime * 4.2 + state.x * 0.01) * 5;
-  const primary = actor.primaryColor || '#38bdf8';
-  const secondary = actor.secondaryColor || '#f59e0b';
+  const primary = typeof actor.primaryColor === 'string' ? actor.primaryColor : '#38bdf8';
+  const secondary = typeof actor.secondaryColor === 'string' ? actor.secondaryColor : '#f59e0b';
 
   if (actor.role === 'text' || actor.shapeType === 'caption' || actor.shapeType === 'badge') {
-    const text = actor.label || actor.name;
+    const text = String(actor.label || actor.name || '');
     ctx.font = '800 42px system-ui, -apple-system, sans-serif';
     const metrics = ctx.measureText(text);
     const boxW = Math.min(820, Math.max(250, metrics.width + 76));
@@ -159,10 +163,14 @@ export function renderFrameAtTime(
 
   const sceneProgress = Math.min(1, Math.max(0, localTime / Math.max(0.01, activeScene.duration)));
 
-  // 1. Background Gradient
+  // 1. Background Gradient — guard older or partially saved projects.
+  const sceneColors = Array.isArray(activeScene.bgGradient) && activeScene.bgGradient.length >= 2
+    ? activeScene.bgGradient : ['#101827', '#263653'];
+  const safeColorA = typeof sceneColors[0] === 'string' ? sceneColors[0] : '#101827';
+  const safeColorB = typeof sceneColors[1] === 'string' ? sceneColors[1] : '#263653';
   const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-  bgGrad.addColorStop(0, activeScene.bgGradient[0]);
-  bgGrad.addColorStop(1, activeScene.bgGradient[1]);
+  bgGrad.addColorStop(0, safeColorA);
+  bgGrad.addColorStop(1, safeColorB);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
@@ -171,14 +179,15 @@ export function renderFrameAtTime(
   glow.addColorStop(0, 'rgba(255,255,255,.13)');
   glow.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
-  const seed = activeScene.id.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  const sceneId = typeof activeScene.id === 'string' ? activeScene.id : 'scene';
+  const seed = sceneId.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
   ctx.save();
   ctx.globalAlpha = 0.12;
   for (let i = 0; i < 7; i++) {
     const x = ((seed * (i + 3) * 37) % width) + Math.sin(globalTime * (0.35 + i * .04) + i) * 24;
     const y = ((seed * (i + 5) * 19) % height);
     const radius = 34 + (i % 3) * 28;
-    ctx.fillStyle = i % 2 ? '#ffffff' : activeScene.bgGradient[1];
+    ctx.fillStyle = i % 2 ? '#ffffff' : safeColorB;
     ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
@@ -198,15 +207,20 @@ export function renderFrameAtTime(
   }
 
   // 2. Transformasi Kamera Otomatis (Zoom & Pan Sinematik)
-  const camZoom = lerp(activeScene.cameraZoom[0], activeScene.cameraZoom[1], sceneProgress);
+  const zoomValues = Array.isArray(activeScene.cameraZoom) ? activeScene.cameraZoom : [1, 1.08];
+  const zoomStart = Number.isFinite(Number(zoomValues[0])) ? Number(zoomValues[0]) : 1;
+  const zoomEnd = Number.isFinite(Number(zoomValues[1])) ? Number(zoomValues[1]) : 1.08;
+  const camZoom = Math.max(0.82, Math.min(1.28, lerp(zoomStart, zoomEnd, sceneProgress)));
   ctx.save();
   ctx.translate(width / 2, height / 2);
   ctx.scale(camZoom, camZoom);
   ctx.translate(-width / 2, -height / 2);
 
   // 3. Gambar seluruh aktor dalam adegan
-  for (const actor of activeScene.actors) {
-    const state = interpolateKeyframes(actor.keyframes, localTime);
+  const sceneActors = Array.isArray(activeScene.actors) ? activeScene.actors : [];
+  for (const actor of sceneActors) {
+    if (!actor || typeof actor !== 'object') continue;
+    const state = interpolateKeyframes(Array.isArray(actor.keyframes) ? actor.keyframes : [], localTime);
     drawActor(ctx, actor, state, globalTime);
   }
 
@@ -220,7 +234,8 @@ export function renderFrameAtTime(
   }
 
   // 4. Subtitle multi-line agar kalimat panjang tidak terpotong di layar.
-  if (activeScene.narration) {
+  const narration = typeof activeScene.narration === 'string' ? activeScene.narration.trim() : '';
+  if (narration) {
     ctx.save();
     const maxW = width * 0.86;
     const textW = maxW - 48;
@@ -256,5 +271,9 @@ export function renderFrameAtTime(
 }
 
 export function getTotalDuration(project: AnimationProject): number {
-  return project.scenes.reduce((acc, s) => acc + s.duration, 0);
+  if (!project || !Array.isArray(project.scenes)) return 0;
+  return project.scenes.reduce((acc, scene) => {
+    const duration = Number(scene?.duration);
+    return acc + (Number.isFinite(duration) && duration > 0 ? duration : 0);
+  }, 0);
 }
