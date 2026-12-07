@@ -6,7 +6,7 @@ import {
 import { AnimationProject, AudioTrack } from './types/animation';
 import { generateOnlineAnimationPackage } from './api/onlineGenerator';
 import { db, saveProjectWithAssets, verifyProjectOfflineReadiness } from './store/offlineDb';
-import { getTotalDuration, renderFrameAtTime } from './engine/canvas2dEngine';
+import { getTotalDuration, preloadProjectAssets, renderFrameAtTime } from './engine/canvas2dEngine';
 import { renderProjectOfflineToMp4 } from './renderer/offlineVideoRenderer';
 
 const DEFAULT_MODEL = 'openrouter/free';
@@ -31,6 +31,7 @@ export default function App() {
   const [offlineVerified, setOfflineVerified] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [assetRevision, setAssetRevision] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isRenderingOffline, setIsRenderingOffline] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
@@ -55,13 +56,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!project) return;
+    let cancelled = false;
+    preloadProjectAssets(project).then(() => { if (!cancelled) setAssetRevision(value => value + 1); });
+    return () => { cancelled = true; };
+  }, [project]);
+
+  useEffect(() => {
     if (!project || !canvasRef.current) return;
     const ctx = canvasRef.current.getContext('2d');
     if (ctx) {
       const portrait = project.aspectRatio === '9:16';
       renderFrameAtTime(ctx, project, currentTime, portrait ? 540 : 960, portrait ? 960 : 540);
     }
-  }, [project, currentTime]);
+  }, [project, currentTime, assetRevision]);
 
   useEffect(() => {
     if (!isPlaying || !project) return;
