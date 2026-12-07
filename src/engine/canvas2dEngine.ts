@@ -79,12 +79,31 @@ function drawActor(
     ctx.beginPath(); ctx.ellipse(0, 0, 220, 76, -0.35, 0, Math.PI * 2); ctx.stroke();
   } else if (actor.role === 'prop') {
     ctx.translate(0, bob);
-    ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 14;
-    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-76, -76, 152, 152, 30); ctx.fill();
+    const meaning = `${actor.name || ''} ${actor.label || ''}`.toLowerCase();
+    const propGlyph = /otak|brain|pikiran|mental/.test(meaning) ? '🧠'
+      : /hp|ponsel|phone|smartphone|telepon/.test(meaning) ? '📱'
+      : /uang|money|cash|kaya|dompet|coin/.test(meaning) ? '💰'
+      : /hati|heart|cinta|love|emosi/.test(meaning) ? '❤️'
+      : /buku|book|belajar|sekolah/.test(meaning) ? '📚'
+      : /waktu|jam|clock|timer/.test(meaning) ? '⏰'
+      : /rumah|house|home|gedung/.test(meaning) ? '🏠'
+      : /orang|manusia|people|teman|keluarga/.test(meaning) ? '👥'
+      : /ide|lampu|light|inspirasi/.test(meaning) ? '💡'
+      : /api|fire|panas|terbakar/.test(meaning) ? '🔥'
+      : /bahaya|warning|risiko|risk/.test(meaning) ? '⚠️'
+      : /piala|trophy|menang|juara|award/.test(meaning) ? '🏆'
+      : /makanan|food|makan|buah/.test(meaning) ? '🍎'
+      : /kunci|key|rahasia|secret/.test(meaning) ? '🔑'
+      : /pesawat|plane|terbang|travel/.test(meaning) ? '✈️' : '✦';
+    const propGrad = ctx.createRadialGradient(-24, -28, 8, 0, 0, 118);
+    propGrad.addColorStop(0, '#ffffff'); propGrad.addColorStop(0.28, primary); propGrad.addColorStop(1, secondary);
+    ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 28; ctx.shadowOffsetY = 14;
+    ctx.fillStyle = propGrad; ctx.beginPath(); ctx.arc(0, 0, 104, 0, Math.PI * 2); ctx.fill();
     ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 7; ctx.stroke();
-    ctx.fillStyle = secondary; ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill();
-    if (actor.label) { ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui'; ctx.textAlign = 'center'; ctx.fillText(actor.label, 0, 112, 220); }
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 6; ctx.stroke();
+    ctx.font = '112px "Apple Color Emoji", "Noto Color Emoji", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(propGlyph, 0, 6);
+    if (actor.label) { ctx.fillStyle = '#fff'; ctx.font = '700 24px system-ui'; ctx.textAlign = 'center'; ctx.fillText(String(actor.label).slice(0, 32), 0, 142, 240); }
   } else if (actor.shapeType === 'robot') {
     ctx.translate(0, bob);
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(0, 174, 100, 22, 0, 0, Math.PI * 2); ctx.fill();
@@ -112,9 +131,16 @@ function drawActor(
     ctx.beginPath(); ctx.moveTo(-35, 90); ctx.lineTo(-43 + walk, 151); ctx.moveTo(35, 90); ctx.lineTo(43 - walk, 151); ctx.stroke();
     ctx.strokeStyle = secondary; ctx.lineWidth = 18;
     ctx.beginPath(); ctx.moveTo(-43 + walk, 151); ctx.lineTo(-73 + walk, 158); ctx.moveTo(43 - walk, 151); ctx.lineTo(73 - walk, 158); ctx.stroke();
-    // Arms with opposing swing
+    // Expressive arms with a readable gesture cycle, not a static mannequin pose.
+    const gesture = Math.sin(globalTime * 3.1 + state.x * .008) * 22;
     ctx.strokeStyle = primary; ctx.lineWidth = 27;
-    ctx.beginPath(); ctx.moveTo(-68, -8); ctx.lineTo(-112, 40 + walk * .45); ctx.moveTo(68, -8); ctx.lineTo(112, 40 - walk * .45); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-68, -8); ctx.quadraticCurveTo(-102, 6 + gesture * .25, -112, 40 + walk * .45 - gesture * .35);
+    ctx.moveTo(68, -8); ctx.quadraticCurveTo(102, 6 - gesture * .25, 112, 40 - walk * .45 + gesture * .35);
+    ctx.stroke();
+    ctx.fillStyle = '#f4c7a1';
+    ctx.beginPath(); ctx.arc(-112, 40 + walk * .45 - gesture * .35, 15, 0, Math.PI * 2);
+    ctx.arc(112, 40 - walk * .45 + gesture * .35, 15, 0, Math.PI * 2); ctx.fill();
     // Torso / jacket
     ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-72, -34, 144, 142, 34); ctx.fill();
     ctx.fillStyle = secondary; ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(27, 5); ctx.lineTo(0, 72); ctx.lineTo(-27, 5); ctx.closePath(); ctx.fill();
