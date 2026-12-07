@@ -166,21 +166,35 @@ export function renderFrameAtTime(
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Grid studio halus di latar belakang
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-  ctx.lineWidth = 2;
-  const gridStep = 120;
-  for (let x = 0; x < width; x += gridStep) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
+  // Atmospheric lighting and layered motion-design shapes give every scene depth.
+  const glow = ctx.createRadialGradient(width * 0.72, height * 0.22, 10, width * 0.72, height * 0.22, width * 0.72);
+  glow.addColorStop(0, 'rgba(255,255,255,.13)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
+  const seed = activeScene.id.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  ctx.save();
+  ctx.globalAlpha = 0.12;
+  for (let i = 0; i < 7; i++) {
+    const x = ((seed * (i + 3) * 37) % width) + Math.sin(globalTime * (0.35 + i * .04) + i) * 24;
+    const y = ((seed * (i + 5) * 19) % height);
+    const radius = 34 + (i % 3) * 28;
+    ctx.fillStyle = i % 2 ? '#ffffff' : activeScene.bgGradient[1];
+    ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
   }
-  for (let y = 0; y < height; y += gridStep) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
+  ctx.restore();
+
+  // Restrained perspective grid, stronger near the lower stage.
+  const gridFade = ctx.createLinearGradient(0, height * .35, 0, height);
+  gridFade.addColorStop(0, 'rgba(255,255,255,0)');
+  gridFade.addColorStop(1, 'rgba(255,255,255,.09)');
+  ctx.strokeStyle = gridFade;
+  ctx.lineWidth = 2;
+  const gridStep = Math.max(80, Math.round(width / 9));
+  for (let x = 0; x <= width; x += gridStep) {
+    ctx.beginPath(); ctx.moveTo(x, height * .35); ctx.lineTo(x, height); ctx.stroke();
+  }
+  for (let y = height * .4; y < height; y += gridStep) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
   }
 
   // 2. Transformasi Kamera Otomatis (Zoom & Pan Sinematik)
@@ -197,6 +211,13 @@ export function renderFrameAtTime(
   }
 
   ctx.restore();
+
+  // Soft scene entrance/exit to avoid abrupt hard cuts.
+  const transition = Math.min(1, sceneProgress / 0.22, (1 - sceneProgress) / 0.16);
+  if (transition < 1) {
+    ctx.save(); ctx.globalAlpha = Math.max(0, transition);
+    ctx.fillStyle = '#070b16'; ctx.fillRect(0, 0, width, height); ctx.restore();
+  }
 
   // 4. Subtitle multi-line agar kalimat panjang tidak terpotong di layar.
   if (activeScene.narration) {
