@@ -6,8 +6,12 @@ type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const characterImageCache = new Map<string, HTMLImageElement | null>();
 
 export async function preloadProjectAssets(project: AnimationProject): Promise<void> {
-  const actors = (project.scenes || []).flatMap(scene => scene.actors || []).filter(actor => actor && (actor.assetKey || actor.assetUrl));
-  const entries = Array.from(new Map(actors.map(actor => [actor.assetKey || actor.assetUrl as string, actor])).entries());
+  const actors = (project.scenes || []).flatMap(scene => scene.actors || []).filter(actor => actor && (actor.assetKey || actor.assetUrl || actor.assetFrameKeys?.length));
+  const entries = Array.from(new Map(actors.flatMap(actor => {
+    const urls = actor.assetFrames || (actor.assetUrl ? [actor.assetUrl] : []);
+    const keys = actor.assetFrameKeys || (actor.assetKey ? [actor.assetKey] : urls);
+    return urls.map((url, index) => [keys[index] || url, { ...actor, assetUrl: url, assetKey: keys[index] || url }] as const);
+  })).entries());
   await Promise.all(entries.map(async ([cacheKey, actor]) => {
     if (!cacheKey || characterImageCache.has(cacheKey)) return;
     let sourceUrl = actor.assetUrl || '';
@@ -20,7 +24,7 @@ export async function preloadProjectAssets(project: AnimationProject): Promise<v
     if (!sourceUrl) { characterImageCache.set(cacheKey, null); return; }
     await new Promise<void>(resolve => {
       const image = new Image();
-      const timeout = window.setTimeout(() => { characterImageCache.set(cacheKey, null); resolve(); }, 8000);
+      const timeout = window.setTimeout(() => { characterImageCache.set(cacheKey, null); resolve(); }, 5000);
       image.crossOrigin = 'anonymous';
       image.onload = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, image); resolve(); };
       image.onerror = () => { window.clearTimeout(timeout); characterImageCache.set(cacheKey, null); resolve(); };
@@ -113,7 +117,9 @@ function drawActor(
   const primary = typeof actor.primaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.primaryColor) ? actor.primaryColor : '#38bdf8';
   const secondary = typeof actor.secondaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.secondaryColor) ? actor.secondaryColor : '#f59e0b';
 
-  const assetCacheKey = actor.assetKey || actor.assetUrl;
+  const frameKeys = actor.assetFrameKeys?.length ? actor.assetFrameKeys : (actor.assetKey || actor.assetUrl ? [actor.assetKey || actor.assetUrl as string] : []);
+  const frameIndex = frameKeys.length > 1 ? Math.floor(globalTime * Math.max(1, Number(actor.assetFps) || 10)) % frameKeys.length : 0;
+  const assetCacheKey = frameKeys[frameIndex];
   const characterImage = actor.role === 'character' && assetCacheKey ? characterImageCache.get(assetCacheKey) : null;
   if (characterImage && characterImage.complete && characterImage.naturalWidth > 0) {
     const targetHeight = 440;
