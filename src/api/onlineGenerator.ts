@@ -73,8 +73,23 @@ async function readJsonResponse(response: Response): Promise<any> {
   return data;
 }
 
+async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number, provider: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(provider + ' tidak merespons dalam ' + Math.round(timeoutMs / 1000) + ' detik. Permintaan dihentikan agar aplikasi tidak terus menunggu.');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 async function requestOpenRouter(apiKey: string, model: string, userInput: string): Promise<string> {
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const response = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'HTTP-Referer': 'https://eldriktama.github.io/auto-anim-2d-studio/', 'X-Title': 'AutoAnim 2D Studio' },
     body: JSON.stringify({
@@ -84,9 +99,9 @@ async function requestOpenRouter(apiKey: string, model: string, userInput: strin
         { role: 'user', content: userInput }
       ],
       temperature: 0.7,
-      max_tokens: 16000
+      max_tokens: 9000
     })
-  });
+  }, 30000, 'OpenRouter');
   const data = await readJsonResponse(response);
   const text = extractOutputText(data, 'openrouter');
   if (!text) throw new Error('OpenRouter mengembalikan respons kosong.');
@@ -95,14 +110,14 @@ async function requestOpenRouter(apiKey: string, model: string, userInput: strin
 
 async function requestGemini(apiKey: string, userInput: string): Promise<string> {
   const model = 'gemini-2.5-flash';
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const response = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: userInput }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 16000 }
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 9000 }
     })
-  });
+  }, 35000, 'Gemini');
   const data = await readJsonResponse(response);
   const text = extractOutputText(data, 'gemini');
   if (!text) throw new Error('Gemini mengembalikan respons kosong.');
@@ -295,7 +310,7 @@ export async function generateOnlineAnimationPackage(params: {
   let title = promptText;
 
   if (apiKeyText || geminiApiKey) {
-    const systemBrief = `Anda adalah sutradara film animasi 2D profesional, storyboard artist, character designer, dan penulis naskah retensi video pendek. Buat video animasi 2D yang terasa seperti kartun editorial berkualitas, bukan slide presentasi berisi kotak dan teks. Durasi total tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 9))} sampai ${Math.min(18, Math.ceil(duration / 6))} adegan dengan tempo visual bervariasi. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia natural, enak diucapkan, kalimat pendek, tidak mengulang ide, dan berkesinambungan. Struktur cerita: hook visual + verbal dalam 0-3 detik, curiosity gap, konteks ringkas, konflik/pertanyaan, eskalasi, fakta/kejutan, payoff memuaskan, CTA penutup yang kreatif dan spesifik topik untuk follow serta komentar. Jangan mengarang fakta; jika topik faktual, gunakan hanya fakta yang diberikan pengguna atau fakta umum yang sangat mapan dan beri bahasa hati-hati untuk hal yang tidak pasti. visualDescription harus menjelaskan blocking, aksi karakter, ekspresi, arah pandang, properti, komposisi foreground/background, gerak kamera dan transisi; jangan hanya menyebut suasana. Variasikan framing close-up, medium, wide, sudut rendah/tinggi, dan arah gerak antarscene. actors wajib 2-3 elemen visual berbeda per scene: satu karakter utama yang konsisten identitas/warna/desainnya di semua scene dan minimal satu properti atau karakter pendukung yang spesifik terhadap topik; elemen teks opsional hanya bila membantu. Hindari posisi semua aktor selalu di tengah; susun kiri/kanan/depan/belakang dengan kedalaman dan skala berbeda. Karakter utama harus role:"character",shapeType:"hero" untuk figur kartun manusia ekspresif atau "robot" hanya bila topiknya memang robot. Gunakan role:"prop" untuk benda spesifik yang berinteraksi dengan karakter dan role:"text" hanya untuk judul singkat 2-6 kata, bukan subtitle narasi panjang. Setiap karakter bergerak nyata dengan minimal 3 keyframes yang berbeda, termasuk anticipation, aksi utama, dan settle/follow-through; jangan hanya zoom pelan. Berikan expression berbeda dan sesuai konteks untuk karakter di tiap adegan: happy, sad, surprised, angry, thinking, atau neutral. Ekspresi wajah harus berubah antaradegan mengikuti alur cerita. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,expression:"neutral"|"happy"|"sad"|"surprised"|"angry"|"thinking",keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene dalam detik; x/y sesuai kanvas; warna #RRGGBB. Jaga konsistensi nama, kostum, warna dan proporsi karakter di seluruh scene. Pastikan tiap scene punya siluet dan komposisi yang berbeda. Total durasi semua scene harus tepat ${duration} detik.`;
+    const systemBrief = `Anda adalah sutradara film animasi 2D profesional, storyboard artist, character designer, dan penulis naskah retensi video pendek. Buat video animasi 2D yang terasa seperti kartun editorial berkualitas, bukan slide presentasi berisi kotak dan teks. Durasi total tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 10))} sampai ${Math.min(12, Math.ceil(duration / 7))} adegan dengan tempo visual bervariasi. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration bahasa Indonesia natural, enak diucapkan, kalimat pendek, tidak mengulang ide, dan berkesinambungan. Struktur cerita: hook visual + verbal dalam 0-3 detik, curiosity gap, konteks ringkas, konflik/pertanyaan, eskalasi, fakta/kejutan, payoff memuaskan, CTA penutup yang kreatif dan spesifik topik untuk follow serta komentar. Jangan mengarang fakta; jika topik faktual, gunakan hanya fakta yang diberikan pengguna atau fakta umum yang sangat mapan dan beri bahasa hati-hati untuk hal yang tidak pasti. visualDescription harus menjelaskan blocking, aksi karakter, ekspresi, arah pandang, properti, komposisi foreground/background, gerak kamera dan transisi; jangan hanya menyebut suasana. Variasikan framing close-up, medium, wide, sudut rendah/tinggi, dan arah gerak antarscene. actors wajib tepat 2 elemen visual berbeda per scene: satu karakter utama yang konsisten identitas/warna/desainnya di semua scene dan minimal satu properti atau karakter pendukung yang spesifik terhadap topik; elemen teks opsional hanya bila membantu. Hindari posisi semua aktor selalu di tengah; susun kiri/kanan/depan/belakang dengan kedalaman dan skala berbeda. Karakter utama harus role:"character",shapeType:"hero" untuk figur kartun manusia ekspresif atau "robot" hanya bila topiknya memang robot. Gunakan role:"prop" untuk benda spesifik yang berinteraksi dengan karakter dan role:"text" hanya untuk judul singkat 2-6 kata, bukan subtitle narasi panjang. Setiap karakter bergerak nyata dengan tepat 3 keyframes yang berbeda: anticipation, aksi utama, dan settle/follow-through; jangan hanya zoom pelan. Berikan expression berbeda dan sesuai konteks untuk karakter di tiap adegan: happy, sad, surprised, angry, thinking, atau neutral. Ekspresi wajah harus berubah antaradegan mengikuti alur cerita. Actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,expression:"neutral"|"happy"|"sad"|"surprised"|"angry"|"thinking",keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif awal scene dalam detik; x/y sesuai kanvas; warna #RRGGBB. Jaga konsistensi nama, kostum, warna dan proporsi karakter di seluruh scene. Pastikan tiap scene punya siluet dan komposisi yang berbeda. Total durasi semua scene harus tepat ${duration} detik.`;
     const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${promptText}${sourceScriptText ? `\n\nNASKAH SUMBER:\n${sourceScriptText}` : ''}`;
     let rawText = '';
     let primaryError = '';
