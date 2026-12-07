@@ -1,10 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  body {
-    overscroll-behavior-y: contain;
-    touch-action: manipulation;
-  }
+:root {
+  color-scheme: dark;
+  font-family: 'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #080b14;
+}
+
+html { min-width: 320px; background: #080b14; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  overscroll-behavior-y: contain;
+  touch-action: manipulation;
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(79,70,229,.14), transparent 34rem),
+    radial-gradient(ellipse at 92% 18%, rgba(124,58,237,.10), transparent 32rem),
+    #080b14;
+}
+
+button, input, textarea, select { font: inherit; }
+button, label, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+button { min-height: 42px; transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+button:active { transform: translateY(1px); }
+textarea, input, select { color-scheme: dark; }
+::selection { background: rgba(99,102,241,.38); color: #fff; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #0b1020; }
+::-webkit-scrollbar-thumb { background: #29344b; border: 2px solid #0b1020; border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
