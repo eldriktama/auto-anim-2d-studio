@@ -32,6 +32,7 @@ export default function App() {
   const [offlineVerified, setOfflineVerified] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const currentTimeRef = useRef(0);
   const [assetRevision, setAssetRevision] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isRenderingOffline, setIsRenderingOffline] = useState(false);
@@ -52,7 +53,7 @@ export default function App() {
 
   useEffect(() => {
     db.projects.orderBy('createdAt').reverse().first().then(async saved => {
-      if (saved) { setProject(saved); setOfflineVerified(await verifyProjectOfflineReadiness(saved)); setActiveTab('storyboard'); }
+      if (saved) { setProject(saved); setOfflineVerified(await verifyProjectOfflineReadiness(saved)); setActiveTab('storyboard'); currentTimeRef.current = 0; setCurrentTime(0); }
     }).catch(() => setErrorMsg('Gagal membuka proyek tersimpan dari penyimpanan lokal.'));
   }, []);
 
@@ -64,26 +65,46 @@ export default function App() {
   }, [project]);
 
   useEffect(() => {
-    if (!project || !canvasRef.current) return;
+    if (!project || !canvasRef.current || isPlaying) return;
     const ctx = canvasRef.current.getContext('2d');
     if (ctx) {
       const portrait = project.aspectRatio === '9:16';
       renderFrameAtTime(ctx, project, currentTime, portrait ? 540 : 960, portrait ? 960 : 540);
     }
-  }, [project, currentTime, assetRevision]);
+  }, [project, currentTime, assetRevision, isPlaying]);
 
   useEffect(() => {
     if (!isPlaying || !project) return;
     const total = getTotalDuration(project);
     let last = performance.now();
+    let lastCanvasFrame = 0;
+    let lastUiUpdate = 0;
+    let elapsed = currentTimeRef.current;
     let raf = 0;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const portrait = project.aspectRatio === '9:16';
     const tick = (now: number) => {
-      const delta = (now - last) / 1000; last = now;
-      setCurrentTime(prev => {
-        const next = prev + delta;
-        if (next >= total) { setIsPlaying(false); return 0; }
-        return next;
-      });
+      const delta = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      elapsed += delta;
+      if (elapsed >= total) {
+        currentTimeRef.current = 0;
+        setCurrentTime(0);
+        setIsPlaying(false);
+        return;
+      }
+      // Draw directly to canvas at a capped 30 fps; do not rerender the entire React UI every frame.
+      if (ctx && now - lastCanvasFrame >= 1000 / 30) {
+        renderFrameAtTime(ctx, project, elapsed, portrait ? 540 : 960, portrait ? 960 : 540);
+        lastCanvasFrame = now;
+      }
+      // The slider/time label only needs a lightweight 10 fps state refresh.
+      if (now - lastUiUpdate >= 100) {
+        currentTimeRef.current = elapsed;
+        setCurrentTime(elapsed);
+        lastUiUpdate = now;
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -138,6 +159,7 @@ export default function App() {
       const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, geminiApiKey, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
       setActiveTab('storyboard');
+      currentTimeRef.current = 0;
       setCurrentTime(0); setNotice('Storyboard selesai. Periksa visual dan naskah, lalu lanjutkan ke tahap Audio jika sudah siap.');
     } catch (e: any) {
       const message = safeText(e?.message) || 'Gagal membuat storyboard.';
@@ -263,7 +285,7 @@ export default function App() {
         {activeTab === 'storyboard' && (<section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <div className="flex items-center justify-between"><h2 className="font-semibold text-sm">2. Storyboard & Preview</h2><span className="text-xs text-slate-400">{project.scenes.length} scene • {totalDuration.toFixed(1)}s</span></div>
           <div className="bg-[#080b14] rounded-2xl border border-slate-700/70 overflow-hidden flex justify-center p-2"><canvas ref={canvasRef} width={portrait ? 540 : 960} height={portrait ? 960 : 540} className={portrait ? 'max-h-[620px] aspect-[9/16] object-contain rounded-xl' : 'w-full aspect-video object-contain rounded-xl'}/></div>
-          <div className="flex items-center gap-3"><button onClick={() => setIsPlaying(v => !v)} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
+          <div className="flex items-center gap-3"><button onClick={() => { if (isPlaying) { setCurrentTime(currentTimeRef.current); setIsPlaying(false); } else { currentTimeRef.current = currentTime; setIsPlaying(true); } }} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);currentTimeRef.current=Number(e.target.value);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
           <div className="space-y-2">{project.scenes.map((s,i) => <div key={s.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3"><div className="flex justify-between gap-2"><b className="text-xs">{i+1}. {s.title}</b><span className="text-[10px] text-slate-500">{s.duration.toFixed(1)}s</span></div><p className="text-xs text-slate-400 mt-1">{s.visualDescription}</p><p className="text-[11px] text-indigo-200 mt-2">SFX cue: {(s.soundCues || []).join(', ') || '—'}</p></div>)}</div>
         </section>)}
 
