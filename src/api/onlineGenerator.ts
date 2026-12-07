@@ -234,7 +234,8 @@ export async function generateOnlineAnimationPackage(params: {
         onProgress('Mencoba AI utama: OpenRouter...', 18);
         rawText = await requestOpenRouter(apiKeyText, modelText, userInput);
         // Validate before accepting provider output; invalid JSON also triggers fallback.
-        safeJson(rawText);
+        const primaryParsed = safeJson(rawText);
+        normalizeScenes(primaryParsed?.scenes, duration, width, height);
       } catch (error) {
         primaryError = error instanceof Error ? error.message : String(error);
         if (!geminiApiKey) throw new Error(`OpenRouter gagal: ${primaryError}. Tambahkan Gemini API key agar cadangan otomatis dapat digunakan.`);
@@ -244,7 +245,8 @@ export async function generateOnlineAnimationPackage(params: {
       try {
         onProgress('OpenRouter gagal. Beralih otomatis ke Gemini cadangan...', 38);
         rawText = await requestGemini(geminiApiKey, userInput);
-        safeJson(rawText);
+        const backupParsed = safeJson(rawText);
+        normalizeScenes(backupParsed?.scenes, duration, width, height);
       } catch (error) {
         const fallbackError = error instanceof Error ? error.message : String(error);
         throw new Error(`Kedua AI gagal. OpenRouter: ${primaryError || 'tidak digunakan'}. Gemini: ${fallbackError}`);
