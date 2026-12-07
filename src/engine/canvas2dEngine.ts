@@ -16,7 +16,15 @@ export function interpolateKeyframes(keyframes: KeyframeProp[], localTime: numbe
   if (validFrames.length === 0) {
     return { time: 0, x: 540, y: 960, scale: 1, rotation: 0, opacity: 1 };
   }
-  const ordered = [...validFrames].sort((a, b) => a.time - b.time);
+  const ordered = validFrames.map((frame: any) => ({
+    ...frame,
+    time: Number(frame.time),
+    x: Number(frame.x),
+    y: Number(frame.y),
+    scale: Number(frame.scale),
+    rotation: Number.isFinite(Number(frame.rotation)) ? Number(frame.rotation) : 0,
+    opacity: Number.isFinite(Number(frame.opacity)) ? Math.max(0, Math.min(1, Number(frame.opacity))) : 1
+  })).sort((a, b) => a.time - b.time);
   if (localTime <= ordered[0].time) return ordered[0];
   if (localTime >= ordered[ordered.length - 1].time) return ordered[ordered.length - 1];
 
@@ -52,8 +60,8 @@ function drawActor(
   ctx.rotate((state.rotation * Math.PI) / 180);
   ctx.scale(state.scale, state.scale);
   const bob = Math.sin(globalTime * 4.2 + state.x * 0.01) * 5;
-  const primary = typeof actor.primaryColor === 'string' ? actor.primaryColor : '#38bdf8';
-  const secondary = typeof actor.secondaryColor === 'string' ? actor.secondaryColor : '#f59e0b';
+  const primary = typeof actor.primaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.primaryColor) ? actor.primaryColor : '#38bdf8';
+  const secondary = typeof actor.secondaryColor === 'string' && /^#[0-9a-f]{6}$/i.test(actor.secondaryColor) ? actor.secondaryColor : '#f59e0b';
 
   if (actor.role === 'text' || actor.shapeType === 'caption' || actor.shapeType === 'badge') {
     const text = String(actor.label || actor.name || '');
@@ -192,8 +200,8 @@ export function renderFrameAtTime(
   // 1. Background Gradient — guard older or partially saved projects.
   const sceneColors = Array.isArray(activeScene.bgGradient) && activeScene.bgGradient.length >= 2
     ? activeScene.bgGradient : ['#101827', '#263653'];
-  const safeColorA = typeof sceneColors[0] === 'string' ? sceneColors[0] : '#101827';
-  const safeColorB = typeof sceneColors[1] === 'string' ? sceneColors[1] : '#263653';
+  const safeColorA = typeof sceneColors[0] === 'string' && /^#[0-9a-f]{6}$/i.test(sceneColors[0]) ? sceneColors[0] : '#101827';
+  const safeColorB = typeof sceneColors[1] === 'string' && /^#[0-9a-f]{6}$/i.test(sceneColors[1]) ? sceneColors[1] : '#263653';
   const bgGrad = ctx.createLinearGradient(0, 0, width, height);
   bgGrad.addColorStop(0, safeColorA);
   bgGrad.addColorStop(1, safeColorB);
