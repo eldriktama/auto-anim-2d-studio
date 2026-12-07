@@ -46,11 +46,16 @@ function safeJson(text: string): any {
 }
 
 function extractOutputText(data: any): string {
-  const steps = Array.isArray(data?.steps) ? data.steps : [];
-  return steps.filter((s: any) => s?.type === 'model_output')
-    .flatMap((s: any) => Array.isArray(s.content) ? s.content : [])
-    .filter((c: any) => c?.type === 'text' && typeof c.text === 'string')
-    .map((c: any) => c.text).join('\n').trim();
+  // Gemini GenerateContent REST response: candidates[].content.parts[].text
+  const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+  const parts = candidates.flatMap((candidate: any) =>
+    Array.isArray(candidate?.content?.parts) ? candidate.content.parts : []
+  );
+  return parts
+    .filter((part: any) => part && typeof part.text === 'string')
+    .map((part: any) => part.text)
+    .join('\n')
+    .trim();
 }
 
 function normalizeScenes(rawScenes: any[], duration: number, width: number, height: number): AnimationScene[] {
@@ -164,10 +169,15 @@ export async function generateOnlineAnimationPackage(params: {
     onProgress('Mengirim brief ke Google Gemini Interactions API...', 18);
     const systemBrief = `Anda adalah sutradara animasi 2D dan penulis naskah profesional. Buat storyboard siap produksi untuk video berdurasi tepat ${duration} detik, rasio ${aspectRatio}, kanvas ${width}x${height}. Jawab HANYA JSON valid tanpa markdown dengan struktur {"title":"...","scenes":[...]}. Buat ${Math.max(4, Math.ceil(duration / 7))} sampai ${Math.min(40, Math.ceil(duration / 3))} adegan sesuai ritme, bukan adegan kosong. Setiap scene wajib punya id,title,duration,narration,visualDescription,soundCues,bgGradient [hex,hex],cameraZoom [angka,angka],actors. narration harus berupa naskah VO bahasa Indonesia yang enak dibacakan, informatif, tidak bertele-tele, berkesinambungan dari awal sampai akhir. Adegan pertama wajib hook kuat dalam 0-3 detik, buka curiosity gap dan jangan membocorkan jawaban. Susun retensi: hook, konteks, pertanyaan/konflik, detail atau fakta mengejutkan, eskalasi, payoff, penutup. Adegan terakhir WAJIB mengajak follow dan komentar secara kreatif, alami, spesifik terhadap topik; jangan gunakan CTA generik yang sama untuk semua topik. Jangan mengarang fakta spesifik bila topiknya faktual; tandai ketidakpastian. visualDescription harus menjelaskan aksi karakter, ekspresi, komposisi, gerakan kamera, transisi, dan elemen visual 2D yang bervariasi. soundCues berisi cue SFX singkat seperti whoosh,pop,impact,click,footsteps,riser. actors minimal 2 elemen per scene, termasuk karakter dan teks/prop. Bentuk actor: {id,name,role:"character"|"prop"|"text",shapeType:"robot"|"hero"|"orb"|"badge"|"caption",primaryColor,secondaryColor,label,talking,keyframes:[{time,x,y,scale,rotation,opacity}]}. Keyframe time relatif terhadap awal scene dan berada dalam durasi scene; x/y dalam koordinat kanvas. Pastikan variasi gerak nyata, tidak hanya karakter diam. Gunakan warna valid #RRGGBB. Durasi semua scene harus berjumlah ${duration} detik.`;
     const userInput = `${systemBrief}\n\nTOPIK / BRIEF PENGGUNA:\n${prompt.trim()}${sourceScript?.trim() ? `\n\nNASKAH SUMBER YANG WAJIB MENJADI DASAR VISUAL DAN NARASI (jaga isi dan urutan inti; boleh rapikan agar pas durasi, jangan menghilangkan CTA):\n${sourceScript.trim()}` : ''}`;
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    // Use the stable GenerateContent REST endpoint. This avoids the Interactions
+    // response envelope and keeps the output parser aligned with candidates[].content.parts[].
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.trim() || DEFAULT_MODEL)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-      body: JSON.stringify({ model: model.trim() || DEFAULT_MODEL, input: userInput, store: false })
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: userInput }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
+      })
     });
     if (!response.ok) {
       const raw = await response.text().catch(() => '');
