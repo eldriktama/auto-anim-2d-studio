@@ -24,6 +24,7 @@ export default function App() {
   const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem('autoanim_gemini_api_key') || '');
   const [model, setModel] = useState(() => localStorage.getItem('autoanim_openrouter_model') || DEFAULT_MODEL);
   const [showApiConfig, setShowApiConfig] = useState(false);
+  const [activeTab, setActiveTab] = useState<'brief' | 'storyboard' | 'script' | 'audio' | 'export'>('brief');
   const [isGeneratingOnline, setIsGeneratingOnline] = useState(false);
   const [onlineStatus, setOnlineStatus] = useState('');
   const [onlineProgress, setOnlineProgress] = useState(0);
@@ -136,6 +137,7 @@ export default function App() {
       localStorage.setItem('autoanim_gemini_api_key', safeText(geminiApiKey));
       const result = await generateOnlineAnimationPackage({ prompt, aspectRatio, apiKey, model, geminiApiKey, duration, sourceScript, onProgress: (s, p) => { setOnlineStatus(s); setOnlineProgress(p); } });
       await persistProject(result.project, result.assets);
+      setActiveTab('storyboard');
       setCurrentTime(0); setNotice('Storyboard dan naskah berhasil dibuat oleh AI. Periksa naskah, lalu unggah voice-over Anda.');
     } catch (e: any) {
       const message = safeText(e?.message) || 'Gagal membuat storyboard.';
@@ -231,10 +233,17 @@ export default function App() {
       <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border ${isOnline ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-amber-950 text-amber-300 border-amber-800'}`}>{isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}{isOnline ? 'ONLINE' : 'OFFLINE'}</div>
     </header>
     <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {project && <nav aria-label="Tahapan produksi" className="lg:col-span-12 sticky top-[64px] z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-slate-950/95 backdrop-blur-xl">
+        <div className="grid grid-cols-5 gap-1.5">
+          {([{id:'brief',label:'Brief',num:'01'},{id:'storyboard',label:'Visual',num:'02'},{id:'script',label:'Naskah',num:'03'},{id:'audio',label:'Audio',num:'04'},{id:'export',label:'Export',num:'05'}] as const).map(step => <button key={step.id} onClick={() => setActiveTab(step.id)} className={`min-h-[52px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${activeTab === step.id ? 'bg-indigo-600/20 border-indigo-400 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800'}`}>
+            <span className="text-[9px] tracking-widest opacity-70">{step.num}</span><span className="text-[10px] font-semibold">{step.label}</span>
+          </button>)}
+        </div>
+      </nav>}
       {errorMsg && <div className="bg-rose-950/70 border border-rose-700 text-rose-200 px-4 py-3 rounded-xl text-xs flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0"/><span>{errorMsg}</span></div>}
       {notice && <div className="bg-emerald-950/60 border border-emerald-800 text-emerald-200 px-4 py-3 rounded-xl text-xs">{notice}</div>}
 
-      <section className="lg:col-span-12 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xl shadow-black/10">
+      {activeTab === 'brief' && (<section className="lg:col-span-12 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xl shadow-black/10">
         <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">1. Brief & AI Director</h2><button onClick={() => setShowApiConfig(v => !v)} className="text-xs text-slate-300 flex items-center gap-1"><Sliders className="w-4 h-4"/> API OpenRouter</button></div>
         {showApiConfig && <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
           <label className="text-xs text-slate-400">OpenRouter API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Tempel API Key dari OpenRouter" className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs"/>
@@ -249,17 +258,17 @@ export default function App() {
         </div>
         <button disabled={isGeneratingOnline || !isOnline} onClick={() => handleGenerate()} className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm flex justify-center items-center gap-2"><Sparkles className="w-4 h-4"/>{isGeneratingOnline ? 'AI sedang menyusun storyboard...' : 'Generate Storyboard + Script dengan AI'}</button>
         {isGeneratingOnline && <div><div className="flex justify-between text-[11px] text-indigo-300 mb-1"><span>{onlineStatus}</span><span>{onlineProgress}%</span></div><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-indigo-500" style={{width:`${onlineProgress}%`}}/></div></div>}
-      </section>
+      </section>)}
 
       {project && <>
-        <section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
+        {activeTab === 'storyboard' && (<section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <div className="flex items-center justify-between"><h2 className="font-semibold text-sm">2. Storyboard & Preview</h2><span className="text-xs text-slate-400">{project.scenes.length} scene • {totalDuration.toFixed(1)}s</span></div>
           <div className="bg-[#080b14] rounded-2xl border border-slate-700/70 overflow-hidden flex justify-center p-2"><canvas ref={canvasRef} width={portrait ? 540 : 960} height={portrait ? 960 : 540} className={portrait ? 'max-h-[620px] aspect-[9/16] object-contain rounded-xl' : 'w-full aspect-video object-contain rounded-xl'}/></div>
           <div className="flex items-center gap-3"><button onClick={() => setIsPlaying(v => !v)} className="p-2.5 bg-slate-800 rounded-lg">{isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>}</button><input type="range" min="0" max={totalDuration || 1} step="0.05" value={Math.min(currentTime,totalDuration)} onChange={e => {setIsPlaying(false);setCurrentTime(Number(e.target.value));}} className="flex-1 accent-indigo-500"/><span className="text-[10px] text-slate-400">{currentTime.toFixed(1)}s</span></div>
           <div className="space-y-2">{project.scenes.map((s,i) => <div key={s.id} className="bg-slate-950 border border-slate-800 rounded-xl p-3"><div className="flex justify-between gap-2"><b className="text-xs">{i+1}. {s.title}</b><span className="text-[10px] text-slate-500">{s.duration.toFixed(1)}s</span></div><p className="text-xs text-slate-400 mt-1">{s.visualDescription}</p><p className="text-[11px] text-indigo-200 mt-2">SFX cue: {(s.soundCues || []).join(', ') || '—'}</p></div>)}</div>
-        </section>
+        </section>)}
 
-        <section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
+        {activeTab === 'script' && (<section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <button onClick={() => setExpandedScript(v => !v)} className="w-full flex justify-between items-center"><h2 className="font-semibold text-sm">3. Full Script / Subtitle (bisa diedit & disalin)</h2><FileText className="w-4 h-4"/></button>
           {expandedScript && <>
             <p className="text-xs text-slate-400">Naskah tersusun mengikuti urutan adegan dan durasi. CTA follow dan komentar dibuat kontekstual oleh AI di bagian penutup.</p>
@@ -268,9 +277,9 @@ export default function App() {
             <button onClick={() => handleGenerate(project.script || fullScript)} disabled={isGeneratingOnline || !isOnline} className="w-full bg-violet-700 hover:bg-violet-600 disabled:opacity-40 rounded-lg p-2.5 text-xs font-semibold">Regenerate Storyboard dari Script Ini</button>
             <div className="border-t border-slate-800 pt-3 space-y-2"><h3 className="text-xs font-semibold">Edit VO per adegan</h3>{project.scenes.map((s,i) => <div key={s.id}><div className="flex items-center justify-between"><label className="text-[11px] text-slate-400">Scene {i+1} — {s.title}</label><button onClick={() => copyText(s.narration)} className="text-[10px] text-indigo-300">Salin scene</button></div><textarea rows={2} value={s.narration} onChange={e => setProject(p => p ? {...p, scenes:p.scenes.map(x => x.id===s.id ? {...x,narration:e.target.value}:x), script:p.scenes.map(x => x.id===s.id ? e.target.value : x.narration).join('\n\n')} : p)} onBlur={e => updateSceneNarration(s.id,e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs"/></div>)}</div>
           </>}
-        </section>
+        </section>)}
 
-        <section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
+        {activeTab === 'audio' && (<section className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <h2 className="font-semibold text-sm">4. Audio Studio — Upload & Timeline</h2>
           <p className="text-xs text-slate-400">Buat voice-over dari script memakai perekam atau layanan pilihan Anda, lalu unggah MP3/WAV di sini. Tidak ada TTS otomatis. Audio akan digabung ke MP4 saat ekspor.</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -284,16 +293,16 @@ export default function App() {
             <div className="grid grid-cols-2 gap-3"><label className="text-[10px] text-slate-400">Mulai pada (detik)<input type="number" min="0" step="0.1" value={track.startAt} onChange={e => updateTrack(track.id,{startAt:Math.max(0,Number(e.target.value)||0)})} className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"/></label><label className="text-[10px] text-slate-400">Volume: {Math.round(track.volume*100)}%<input type="range" min="0" max="1" step="0.05" value={track.volume} onChange={e => updateTrack(track.id,{volume:Number(e.target.value)})} className="mt-2 w-full accent-indigo-500"/></label></div>
           </div>)}</div>
           <div className="bg-slate-950 rounded-lg p-3"><div className="flex items-center gap-2 text-xs text-slate-300 mb-2"><Clock3 className="w-4 h-4"/> Timeline ({totalDuration.toFixed(1)} detik)</div><div className="space-y-1">{['voiceover','music','sfx'].map(kind => <div key={kind} className="flex items-center gap-2"><span className="w-16 text-[9px] uppercase text-slate-500">{kind === 'voiceover' ? 'VO' : kind === 'music' ? 'MUSIC' : 'SFX'}</span><div className="relative flex-1 h-5 bg-slate-800 rounded overflow-hidden">{audioTracks.filter(t=>t.kind===kind).map(t=><div key={t.id} className={`absolute top-1 bottom-1 rounded ${kind==='voiceover'?'bg-indigo-500':kind==='music'?'bg-emerald-600':'bg-amber-500'}`} style={{left:`${Math.min(100,t.startAt/Math.max(1,totalDuration)*100)}%`,width:`${Math.max(4,Math.min(100,(t.duration||Math.max(2,totalDuration-t.startAt))/Math.max(1,totalDuration)*100))}%`}}/>)}</div></div>)}</div></div>
-        </section>
+        </section>)}
 
-        <section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
+        {activeTab === 'export' && (<section className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-black/10">
           <div className="flex justify-between items-center"><h2 className="font-semibold text-sm">5. Export MP4</h2><span className="text-[10px] text-slate-400">H.264 + AAC</span></div>
           <p className="text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-900 rounded-lg p-3">Render dilakukan langsung di perangkat. Koneksi internet boleh tetap aktif; pastikan tab aplikasi tetap terbuka sampai proses selesai. Audio VO, musik, dan SFX akan di-mix ke MP4.</p>
           <p className="text-[10px] text-slate-500">Status penyimpanan lokal: {offlineVerified ? 'READY' : 'Periksa ulang file audio tersimpan'}</p>
           <button disabled={isRenderingOffline || !audioTracks.some(t=>t.kind==='voiceover')} onClick={handleRender} className="w-full bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold rounded-xl py-3 text-sm"><Film className="w-4 h-4 inline mr-2"/>{isRenderingOffline ? `Merender ${renderProgress}%...` : 'Render Video MP4 dengan Audio'}</button>
           {isRenderingOffline && <div><p className="text-xs text-amber-300 mb-1">{renderStatus}</p><div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-amber-400" style={{width:`${renderProgress}%`}}/></div></div>}
           {outputVideoUrl && <div className="space-y-2 border-t border-slate-800 pt-3"><video src={outputVideoUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={outputVideoUrl} download="autoanim-2d-studio.mp4" className="block text-center bg-emerald-600 rounded-xl p-3 text-xs font-semibold"><Download className="w-4 h-4 inline mr-2"/>Download MP4</a></div>}
-        </section>
+        </section>)}
       </>}
       <p className="text-[10px] text-slate-600 text-center">AutoAnim 2D Studio • OpenRouter API dipakai hanya untuk generasi storyboard. Rendering dan mixing audio dilakukan di perangkat.</p>
     </main>
