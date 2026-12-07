@@ -1,5 +1,27 @@
 import { AnimationProject, AnimationScene, KeyframeProp, SceneActor } from '../types/animation';
 
+type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function roundedRectPath(ctx: Canvas2D, x: number, y: number, width: number, height: number, radius: number): void {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, r);
+    return;
+  }
+  // Fallback for older Android WebViews without CanvasRenderingContext2D.roundRect.
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -72,7 +94,7 @@ function drawActor(
     ctx.shadowColor = 'rgba(0,0,0,.35)';
     ctx.shadowBlur = 24;
     ctx.fillStyle = actor.shapeType === 'badge' ? secondary : 'rgba(9,15,30,.88)';
-    ctx.beginPath(); ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 28); ctx.fill();
+    roundedRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 28); ctx.fill();
     ctx.shadowBlur = 0;
     ctx.strokeStyle = primary; ctx.lineWidth = 5; ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -117,11 +139,11 @@ function drawActor(
     ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(0, 174, 100, 22, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = secondary; ctx.lineWidth = 13; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-62, 82); ctx.lineTo(-82, 145); ctx.moveTo(62, 82); ctx.lineTo(82, 145); ctx.stroke();
-    ctx.fillStyle = primary; ctx.beginPath(); ctx.roundRect(-88, -35, 176, 145, 38); ctx.fill();
-    ctx.fillStyle = secondary; ctx.beginPath(); ctx.roundRect(-48, 2, 96, 58, 16); ctx.fill();
+    ctx.fillStyle = primary; roundedRectPath(ctx, -88, -35, 176, 145, 38); ctx.fill();
+    ctx.fillStyle = secondary; roundedRectPath(ctx, -48, 2, 96, 58, 16); ctx.fill();
     ctx.strokeStyle = primary; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(-84, -8); ctx.lineTo(-124, 44); ctx.moveTo(84, -8); ctx.lineTo(124, 44); ctx.stroke();
-    ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(-96, -180, 192, 142, 48); ctx.fill();
-    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.roundRect(-76, -157, 152, 92, 30); ctx.fill();
+    ctx.fillStyle = '#e2e8f0'; roundedRectPath(ctx, -96, -180, 192, 142, 48); ctx.fill();
+    ctx.fillStyle = '#0f172a'; roundedRectPath(ctx, -76, -157, 152, 92, 30); ctx.fill();
     const blink = Math.sin(globalTime * 2.1) > .97;
     ctx.fillStyle = '#fff'; ctx.beginPath();
     ctx.ellipse(-34, -116, 15, blink ? 3 : 21, 0, 0, Math.PI * 2);
@@ -293,8 +315,7 @@ export function renderFrameAtTime(
     const boxH = lines.length * lineHeight + 28;
     const boxY = height - 72 - boxH;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-    ctx.beginPath();
-    ctx.roundRect((width - maxW) / 2, boxY, maxW, boxH, 18);
+    roundedRectPath(ctx, (width - maxW) / 2, boxY, maxW, boxH, 18);
     ctx.fill();
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
