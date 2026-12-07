@@ -54,5 +54,12 @@ export async function verifyProjectOfflineReadiness(project: AnimationProject): 
     const asset = await db.assets.get(track.assetKey);
     if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
   }
+  for (const scene of project.scenes) {
+    for (const actor of scene.actors || []) {
+      if (!actor.assetKey) continue;
+      const asset = await db.assets.get(actor.assetKey);
+      if (!asset || !(asset.blob instanceof Blob) || asset.blob.size === 0) return false;
+    }
+  }
   return true;
 }
