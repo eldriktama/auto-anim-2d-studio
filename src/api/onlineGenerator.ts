@@ -363,6 +363,39 @@ export async function generateOnlineAnimationPackage(params: {
   if (!safeText(fullScript)) throw new Error('Storyboard tidak menghasilkan naskah narasi.');
   onProgress('Menyimpan proyek dan naskah...', 95);
   const assets: CachedAsset[] = [];
+  const characterAssets = new Map<string, string>();
+  const characterJobs: Array<{ url: string; key: string }> = [];
+  for (const scene of scenes) {
+    for (const actor of scene.actors) {
+      if (!actor.assetUrl) continue;
+      let key = characterAssets.get(actor.assetUrl);
+      if (!key) {
+        key = `${projectId}_character_${characterAssets.size + 1}`;
+        characterAssets.set(actor.assetUrl, key);
+        characterJobs.push({ url: actor.assetUrl, key });
+      }
+      actor.assetKey = key;
+    }
+  }
+  if (characterJobs.length) {
+    onProgress('Mengunduh dan menyimpan aset karakter untuk pemakaian offline...', 88);
+    const imageAssets = await Promise.all(characterJobs.map(async job => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 6500);
+      try {
+        const response = await fetch(job.url, { signal: controller.signal, mode: 'cors' });
+        if (!response.ok) return null;
+        const blob = await response.blob();
+        if (!blob.type.startsWith('image/') || blob.size < 100) return null;
+        return { key: job.key, projectId, type: 'image' as const, mimeType: blob.type || 'image/png', blob, createdAt: Date.now() };
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }));
+    assets.push(...imageAssets.filter((asset): asset is NonNullable<typeof asset> => asset !== null));
+  }
   const audioTracks: AudioTrack[] = [];
   let sceneStart = 0;
   scenes.forEach((scene, index) => {
